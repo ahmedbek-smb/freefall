@@ -160,7 +160,7 @@ def check_base_url(vendor: str, url: str) -> None:
 
 @dataclass
 class Config:
-    provider: str = "chatgpt:"  # this fork: your ChatGPT plan through the Codex CLI, no API key
+    provider: str = "chatgpt:gpt-6.1-terra"  # this fork: ChatGPT plan via Codex; Terra is the fast screen model
     decider: str = "local"  # offline checker: no API key needed
     dry_run: bool = True
 
