@@ -202,6 +202,9 @@ class Config:
     # credentials). False: never ask; deny rules still apply. A client can
     # turn it off per session (session.create `confirmations: false`).
     confirmations: bool = True
+    # The planner may answer with a question (say "..."). False (this fork):
+    # unclear or overheard requests end quietly instead.
+    ask_questions: bool = False
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. FREEFALL_POINTER and

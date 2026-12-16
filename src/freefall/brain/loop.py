@@ -95,6 +95,8 @@ class BrainConfig:
     # The user's spoken language (ISO 639-1, "" = not set): a hint in the
     # planner prompt. Command words stay English whatever it is.
     language: str = ""
+    # False: the planner never asks the user a question (hands-free).
+    ask: bool = True
     # Guide mode: the teaching prompt, and every line outside GUIDE_VERBS is
     # refused here before the safety gate or the client sees it. A turn that
     # does not ask to inspect ends the run: the user acts next.
@@ -1075,6 +1077,7 @@ class Brain:
             app_client=self.cfg.app_client,
             draw=self.cfg.draw,
             draw_visible=self.cfg.draw_visible,
+            ask=self.cfg.ask,
         )
         messages = [Message("system", prompt), Message("user", context)]
         self.print(

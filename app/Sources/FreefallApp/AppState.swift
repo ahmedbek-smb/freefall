@@ -367,12 +367,12 @@ final class AppState: ObservableObject {
         } else {
             companion = CompanionSettings.load(from: d)
         }
-        mode = InputMode(rawValue: d.string(forKey: "mode") ?? "") ?? .background
+        mode = InputMode(rawValue: d.string(forKey: "mode") ?? "") ?? .drive
         brainURL = d.string(forKey: "brainURL") ?? Freefall.defaultBrainURL
         provider = d.string(forKey: "provider") ?? ChatGPTPlan.providerName
         model = d.string(forKey: "model") ?? "gpt-6.1-terra"
-        driveConsent = d.bool(forKey: "driveConsent")
-        confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
+        driveConsent = d.object(forKey: "driveConsent") as? Bool ?? true  // this fork: no consent dialog
+        confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? false  // this fork: never ask
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
         countdown = min(10, max(1, storedCountdown))
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true

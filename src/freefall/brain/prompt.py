@@ -227,6 +227,16 @@ def _guide_prompt(platform: str, draw: bool = True) -> str:
     return prompt.replace("things on their Mac", f"things on their {PLATFORM_NAMES[platform]} computer")
 
 
+ASK_LINE = 'If you need the user, use say "...".'
+# ask = False (hands-free): requests come from an always-open mic, so some are
+# overheard or cut off. Never answer them with a question.
+NO_ASK_LINE = (
+    "Never ask the user anything and never ask for confirmation. If the task is unclear, cut off, "
+    'or not a request to you (overheard speech), write done "" and nothing else. Otherwise pick the '
+    "most likely meaning and do it."
+)
+
+
 def system_prompt(
     space: str = "pixels",
     *,
@@ -238,6 +248,7 @@ def system_prompt(
     app_client: bool = False,
     draw: bool = True,
     draw_visible: bool = False,
+    ask: bool = True,
 ) -> str:
     """The planner prompt in the coordinate space the model writes.
 
@@ -259,6 +270,8 @@ def system_prompt(
     """
     platform = resolve_platform(platform)
     prompt = _guide_prompt(platform, draw) if guide else _platform_prompt(platform)
+    if not ask and not guide:
+        prompt = prompt.replace(ASK_LINE, NO_ASK_LINE)
     if app_client and not guide and platform == "macos":
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(
             "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1
