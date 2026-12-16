@@ -67,3 +67,23 @@ class FrameRing:
 
     async def wait_change_after(self, t: float, timeout: float) -> Frame | None:
         return await self.wait_for(lambda f: f.changed and f.t > t, timeout)
+
+    async def wait_settled(
+        self, t: float, quiet: float = 0.35, timeout: float = 3.0, first_within: float | None = None
+    ) -> Frame | None:
+        """After a page load or an app opening: wait for the first change
+        after `t`, then until no frame has changed for `quiet` seconds (a
+        page that is still drawing is not what the next step should see)."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        first = await self.wait_change_after(t, timeout if first_within is None else min(first_within, timeout))
+        if first is None:
+            return None
+        seen, still_since = self.changes, loop.time()
+        while loop.time() < deadline:
+            await asyncio.sleep(0.03)
+            if self.changes != seen:
+                seen, still_since = self.changes, loop.time()
+            elif loop.time() - still_since >= quiet:
+                break
+        return self.newest()

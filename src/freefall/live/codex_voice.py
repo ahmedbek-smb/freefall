@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import fractions
 import json
+import re
 import os
 import shutil
 import sys
@@ -32,6 +33,7 @@ import numpy as np
 
 from .base import resample_pcm16
 
+DEBUG_LOG = __import__("pathlib").Path.home() / "Library/Logs/Freefall/voice-events.log"
 RATE = 48_000  # WebRTC (Opus) side
 APP_RATE = 24_000  # Freefall's client side
 FRAME = 960  # 20 ms at 48 kHz
@@ -39,6 +41,10 @@ EARLY_S = 0.45  # quiet after the last word before an instant command runs
 QUIET_S = 1.0  # quiet after the last word before any other request runs
 TRAILING_S = 1.8  # ...when the words so far end mid-phrase ("draw a little", "go to")
 MIN_WORDS = 2  # shorter non-command fragments ("But", "Yeah") never become tasks
+EXTEND_S = 1.5  # words this soon after a request always extend it
+REPORT_VOICE_S = 8.0  # how long the voice may speak after a task result
+CONTINUE_S = 6.0  # words this soon after a request left open extend it
+_CONT_WORDS = re.compile(r"^(?:and|then|also|plus|after that|but)\b", re.I)
 _OPEN_ENDS = {
     "a",
     "an",
@@ -60,7 +66,6 @@ _OPEN_ENDS = {
     "can",
     "could",
     "you",
-    "please",
     "then",
     "so",
     "that",
@@ -211,11 +216,19 @@ class CodexVoiceAgent:
         self.user_text = ""
         self.agent_text = ""
         self.speaking_until = 0.0  # half duplex: the mic is muted while the voice plays
+        # Only task results are spoken: the voice's fillers ("Mm-hmm", "On it")
+        # mid-request would mute the mic and cost the user's next words.
+        self.voice_open_until = 0.0
         self.closed = False
         self.started_t = time.monotonic()
         self.handoffs = 0
-        self.handed: set[str] = set()  # user turns already handed to Freefall
-        self.turn_id = ""
+        # Requests come from the word stream, not the voice service's turns
+        # (it splits a sentence at pauses): words since the last request...
+        self.pending = ""
+        self.gen = 0
+        # ...and the last request, which words said right after extend.
+        self.last_req = ""
+        self.last_req_t = -1e9
 
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
@@ -329,6 +342,8 @@ class CodexVoiceAgent:
                 mono = a.reshape(-1, ch).mean(axis=1).astype(np.int16) if ch > 1 else a.reshape(-1)
                 if np.abs(mono).max(initial=0) < 200:
                     continue
+                if time.monotonic() > self.voice_open_until:
+                    continue  # a filler, not a result: not played, mic stays open
                 pcm = resample_pcm16(mono.tobytes(), frame.sample_rate, APP_RATE)
                 self.speaking_until = time.monotonic() + len(pcm) / 2 / APP_RATE + 0.35
                 if self.speak:
@@ -338,8 +353,9 @@ class CodexVoiceAgent:
 
     # ------------------------------------------------------------------ events
     def _on_dc(self, message) -> None:
-        if os.environ.get("FF_VOICE_DEBUG"):
-            log("DC " + str(message)[:220])
+        if DEBUG_LOG.exists():  # touch ~/Library/Logs/Freefall/voice-events.log to record raw events
+            with DEBUG_LOG.open("a") as f:
+                f.write(f"{time.monotonic():.3f} {str(message)[:400]}\n")
         try:
             ev = json.loads(message)
         except (TypeError, ValueError):
@@ -355,70 +371,77 @@ class CodexVoiceAgent:
         if kind == "turn.created":
             turn = ev.get("turn") or {}
             if turn.get("role") == "user":
-                self.turn_id = turn.get("id", "")
-                self.user_text = turn.get("transcript", "")
                 await s.emit("live.activity", who="user", active=True)
-                await s.emit("live.transcript", role="user", text=self.user_text.strip()[-400:], final=False)
             else:
                 self.agent_text = turn.get("transcript", "")
         elif kind == "input_transcript.added":
-            self.user_text += (ev.get("item") or {}).get("text", "")
-            await s.emit("live.transcript", role="user", text=self.user_text.strip()[-400:], final=False)
-            t = asyncio.create_task(self._early(self.turn_id, self.user_text))
+            chunk = (ev.get("item") or {}).get("text", "")
+            if not chunk:
+                return
+            self.pending += chunk
+            self.user_text = (self.user_text + chunk)[-400:]
+            await s.emit("live.transcript", role="user", text=self.user_text.strip(), final=False)
+            self.gen += 1
+            t = asyncio.create_task(self._check(self.gen))
             self.loops.append(t)
+            t.add_done_callback(lambda x: x in self.loops and self.loops.remove(x))
         elif kind == "output_transcript.added":
             self.agent_text += (ev.get("item") or {}).get("text", "")
             await s.emit("live.transcript", role="agent", text=self.agent_text.strip()[-400:], final=False)
         elif kind == "turn.done":
             turn = ev.get("turn") or {}
-            text = (turn.get("transcript") or "").strip()
-            role = "user" if turn.get("role") == "user" else "agent"
-            if role == "user":
+            if turn.get("role") == "user":
                 await s.emit("live.activity", who="user", active=False)
-                tid = turn.get("id", "")
-                if text and tid not in self.handed:
-                    # The voice answered without handing the request over:
-                    # act on it anyway (the planner shrugs off small talk).
-                    t = asyncio.create_task(self._fallback(tid, text))
-                    self.loops.append(t)
-            await s.emit("live.transcript", role=role, text=text[-400:], final=True)
+            else:
+                await s.emit("live.transcript", role="agent", text=self.agent_text.strip()[-400:], final=True)
         elif kind == "delegation.created":
-            item = ev.get("item") or {}
-            text = " ".join(c.get("text", "") for c in item.get("content") or [] if isinstance(c, dict)).strip()
-            tid = item.get("user_bidi_turn_id") or self.turn_id
-            if tid in self.handed:
-                return  # already acted on (instant command from the live transcript)
-            self.handed.add(tid)
-            if len(text.split()) < MIN_WORDS and not self.s.instant_ready(text):
-                return
-            if text:
-                self.handoffs += 1
-                log(f"codex voice: {text!r}")
-                await s.voice_request(text)
+            self.handoffs += 1  # the transcript stream already carries the request
         elif kind == "error":
             err = ev.get("error") or {}
             log(f"codex voice error: {err.get('message') or err}")
 
-    async def _early(self, tid: str, text: str) -> None:
-        """Act on the live transcript once the words stop: EARLY_S for a whole
-        instant command ("go back", "new tab"), QUIET_S for anything else.
-        Whichever comes first wins: this, the voice's handoff, or turn end."""
+    def _continues(self, pending: str, now: float) -> bool:
+        """Words said soon after a request extend it rather than start a new
+        one when the last request was left open ("Open TextEdit, | make a new
+        document...") or the new words obviously continue it ("and then...")."""
+        if not self.last_req or now - self.last_req_t > CONTINUE_S:
+            return False
+        if now - self.last_req_t < EXTEND_S:
+            return True  # the words only paused: still the same request
+        last = self.last_req.rstrip()
+        first = pending.lstrip()[:1]
+        return (
+            last.endswith((",", ";", ":", "-"))
+            or first in ",;:-"
+            or (first.islower() and first.isalpha())
+            or mid_phrase(last)
+            or bool(_CONT_WORDS.match(pending.strip()))
+        )
+
+    async def _check(self, gen: int) -> None:
+        """Hand the words over once they stop: EARLY_S for a whole instant
+        command ("go back", "open Notes"), QUIET_S for anything else,
+        TRAILING_S when they stop mid-phrase."""
+        text = self.pending.strip()
         quick = self.s.instant_ready(text)
         await asyncio.sleep(EARLY_S if quick else TRAILING_S if mid_phrase(text) else QUIET_S)
-        if tid in self.handed or tid != self.turn_id or self.user_text != text:
-            return  # more words came, or it was already handed over
-        if not quick and len(text.split()) < MIN_WORDS:
-            return  # "uh", "yeah": wait for the turn to end
-        self.handed.add(tid)
-        log(f"codex voice ({'instant' if quick else 'heard'}): {text.strip()!r}")
-        await self.s.voice_request(text)
-
-    async def _fallback(self, tid: str, text: str) -> None:
-        if tid in self.handed or (len(text.split()) < MIN_WORDS and not self.s.instant_ready(text)):
-            return
-        self.handed.add(tid)
-        log(f"codex voice (turn end): {text!r}")
-        await self.s.voice_request(text)
+        if gen != self.gen or not self.pending.strip():
+            return  # more words came
+        now = time.monotonic()
+        pending = self.pending.strip()
+        if self._continues(pending, now):
+            sep = "" if pending[:1] in ",.;:!?-" else " "
+            request = f"{self.last_req.rstrip()}{sep}{pending}"
+        elif quick or len(pending.split()) >= MIN_WORDS:
+            request = pending
+        else:
+            return  # "uh", "But": keep it; it joins the next words
+        self.pending = ""
+        self.last_req, self.last_req_t = request, now
+        self.user_text = ""
+        await self.s.emit("live.transcript", role="user", text=request[-400:], final=True)
+        log(f"codex voice ({'instant' if quick and request == pending else 'heard'}): {request!r}")
+        await self.s.voice_request(request)
 
     async def _notes(self) -> None:
         rpc = self.rpc
@@ -452,6 +475,7 @@ class CodexVoiceAgent:
         """Tell the voice how a task went; it says so in a sentence."""
         if self.closed or not self.rpc or not text:
             return
+        self.voice_open_until = time.monotonic() + REPORT_VOICE_S
         try:
             await self.rpc.call(
                 "thread/realtime/appendText",

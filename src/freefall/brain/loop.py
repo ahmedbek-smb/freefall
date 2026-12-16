@@ -72,6 +72,18 @@ def moves_focus(cmd: Command) -> bool:
     return v == "press" and not set(a["keys"]) <= MODIFIER_KEYS
 
 
+_LOADS = ("return", "enter", "cmd+n", "cmd+t", "cmd+r", "control+n", "control+t", "control+r")
+
+
+def loads_page(cmd) -> bool:
+    """`open`, or a key that submits an address or opens a window or tab."""
+    if cmd.verb == "open":
+        return True
+    if cmd.verb != "press":
+        return False
+    return cmd.raw.split(None, 1)[-1].strip().lower() in _LOADS
+
+
 @dataclass
 class BrainConfig:
     max_turns: int = 6
@@ -829,6 +841,8 @@ class Brain:
             self._held_at = None
         if cmd.verb in MUTATING:
             self._last_dispatch_t = timing.dispatched_t
+            if res.error is None and loads_page(cmd):
+                self._loading = True
         status = "ok" if res.error is None else f"error: {res.error}"
         if self.cfg.dry_run and res.events:
             status = "ok, simulated"
@@ -1319,7 +1333,15 @@ class Brain:
     async def _settle(self) -> None:
         """Wait (bounded) until the screen shows a reaction to our last action."""
         if not self.cfg.dry_run and self._last_dispatch_t is not None:
-            await self.ring.wait_change_after(self._last_dispatch_t, self.cfg.app_response_timeout_s)
+            if getattr(self, "_loading", False):
+                # A page or an app is coming up: look once it has drawn, so the
+                # next step does not redo the navigation on a half-drawn screen.
+                self._loading = False
+                await self.ring.wait_settled(
+                    self._last_dispatch_t, first_within=max(self.cfg.app_response_timeout_s, 1.0)
+                )
+            else:
+                await self.ring.wait_change_after(self._last_dispatch_t, self.cfg.app_response_timeout_s)
 
     async def _app_state(self, frame: Frame) -> str:
         """Element names and values for a step_done question, so a decider

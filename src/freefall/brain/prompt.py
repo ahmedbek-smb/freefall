@@ -234,10 +234,12 @@ NO_ASK_LINE = (
     "Never ask the user anything and never ask for confirmation. If the task is unclear, cut off, "
     'or not a request to you (overheard speech), write done "" and nothing else. Otherwise pick the '
     "most likely meaning and do it.\n"
-    "- Reflexes matter more than caution: act on the first frame, prefer one decisive line over a "
-    "careful plan, and never wait longer than 1 s (end the turn instead; the next screenshot comes "
-    "right away). You may change anything on the user's screen that the task needs: move, resize, "
-    "close or open windows, scroll, type, and draw on the screen to show what you are doing."
+    "- Speed matters more than caution: act on the first frame. Every reply costs seconds, so write "
+    "ALL the actions you can already predict in one reply (several game moves, a whole shape with "
+    "its label and arrow, a full sentence of typing) and end the turn only when you must see a "
+    "result before going on. Never wait longer than 1 s. You may change anything on the user's "
+    "screen that the task needs: move, resize, close or open windows, scroll, type, and draw on "
+    "the screen to show what you are doing."
 )
 
 
