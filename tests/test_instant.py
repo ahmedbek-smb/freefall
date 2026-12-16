@@ -75,7 +75,6 @@ def test_grammar_matches(text, kind, extra):
     [
         "find the cheapest flight to Lisbon",
         "open settings and turn on dark mode",
-        "open a new tab",
         "open the file in Preview",
         "type a reply to Anna",
         "type thanks, see you then",
@@ -464,3 +463,25 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
 
     asyncio.run(run())
     assert built == ["openai:gpt-6-luna", "openai:gpt-6-luna"]
+
+
+def test_spoken_shortcuts_run_without_a_model():
+    for text, keys in [
+        ("Go back.", ("cmd", "[")),
+        ("Can you reload the page?", ("cmd", "r")),
+        ("open a new tab", ("cmd", "t")),
+        ("Pause the video.", ("space",)),
+        ("ok close tab", ("cmd", "w")),
+    ]:
+        intent = instant.match(text, platform="macos")
+        assert intent is not None and intent.keys == keys, text
+    assert instant.match("go back", platform="windows").keys == ("control", "[")
+
+
+def test_sites_and_searches_use_the_address_bar_only_in_a_browser():
+    i = instant.match("Can you go to youtube.com?", platform="macos", frontmost="Safari")
+    assert instant.plan(i, 1280, 800) == ["press cmd+l", 'type "youtube.com"', "press return"]
+    i = instant.match("search for flights to Paris in Safari", platform="macos", frontmost="Google Chrome")
+    assert instant.plan(i, 1280, 800) == ["press cmd+l", 'type "flights to Paris"', "press return"]
+    assert instant.match("go to youtube.com", platform="macos", frontmost="Notes") is None
+    assert instant.match("search for flights", platform="macos", frontmost=None) is None

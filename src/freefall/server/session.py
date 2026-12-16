@@ -5,6 +5,7 @@ import json
 import math
 import struct
 import sys
+import re
 import time
 import unicodedata
 import uuid
@@ -119,6 +120,10 @@ class NoModel:
 
     def stream(self, *args, **kwargs):
         raise RuntimeError("instant commands never call a model")
+
+
+CONTINUE_WINDOW_S = 6.0
+_CONTINUES = re.compile(r"^(?:and|then|and then|also|but|or|plus|after that)\b", re.I)
 
 
 def _point(value):
@@ -473,18 +478,18 @@ class Session:
             await self.emit("error", code="audio", message="Cannot transcribe or start task")
 
     def hands_free_utterance(self, pcm):
-        """One utterance the VAD cut from the open mic. Dropped while the last
-        one is still being transcribed (people pause mid-sentence; the next
-        utterance is heard again)."""
-        if self.transcription and not self.transcription.done():
-            return
-        self.transcription = asyncio.create_task(self.listen_hands_free(pcm))
+        """One utterance the VAD cut from the open mic. Heard while the last
+        one is still being transcribed, it waits its turn (never dropped)."""
+        prev = self.transcription if self.transcription and not self.transcription.done() else None
+        self.transcription = asyncio.create_task(self.listen_hands_free(pcm, after=prev))
 
-    async def listen_hands_free(self, pcm):
+    async def listen_hands_free(self, pcm, after=None):
         """Like `listen`, for the always-open mic: quiet about silence and noise,
         and only speech that starts with the wake word becomes a task. Speech
         stays on this Mac unless the configured speech-to-text is a cloud one."""
         try:
+            if after is not None:  # heard while the last one was still being transcribed: keep the order
+                await asyncio.gather(after, return_exceptions=True)
             if not heard_speech(pcm, 24000):
                 return
             text = clean_transcript(await make_stt(self.cfg.stt, self.cfg).transcribe(pcm, 24000))
@@ -504,9 +509,18 @@ class Session:
                 await self.emit("computer.label.updated", label="Yes?")
                 return
             self.hf_armed_until = 0.0
+            # "open YouTube ... and search for cats": a continuation said
+            # after a pause joins the request it continues.
+            last, at = getattr(self, "hf_last", ("", 0.0))
+            if last and now - at < CONTINUE_WINDOW_S and _CONTINUES.match(request):
+                request = f"{last} {request}"
+            self.hf_last = (request, now)
             self.request_pointer = _point(self.state.get("pointer"))
-            if not self.guard_tripped():
-                await self.start(request, user=True)
+            if self.guard_tripped():
+                return
+            if self.live is None and not self.acting and self.job is not None and not self.job.done():
+                await self.interrupt()  # barge-in: new speech replaces the running task
+            await self.start(request, user=True)
         except MissingSTTKey as exc:
             self.last_error = str(exc)
             await self.emit(
@@ -576,7 +590,7 @@ class Session:
                 self.hf_vad = (
                     EnergyVAD(
                         rate=24000,
-                        hangover_ms=getattr(self.cfg, "hands_free_silence_ms", 600),
+                        hangover_ms=getattr(self.cfg, "hands_free_silence_ms", 700),
                         max_utterance_s=20.0,
                     )
                     if on
@@ -747,6 +761,7 @@ class Session:
                 coordinate_space=cfg.coordinate_space,
                 language=cfg.stt_language,
                 ask=getattr(cfg, "ask_questions", True),
+                max_wait_ms=getattr(cfg, "max_wait_ms", 0),
                 guide=guide,
                 platform=self.platform,
                 app_client=not self.local,
@@ -823,7 +838,13 @@ class Session:
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
         if key is None and provider is None:
-            intent = instant.match(text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform)
+            intent = instant.match(
+                text,
+                last_scroll=self.last_scroll,
+                now=self.clock.now(),
+                platform=self.platform,
+                frontmost=self.state.get("frontmost_app"),
+            )
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user)
         # A scripted planner (fake:demo and friends) replays fixed clicks and
@@ -1135,6 +1156,20 @@ class Session:
 
         self.job = asyncio.create_task(run())
         return self.job
+
+    async def interrupt(self):
+        """Barge-in: end the running planner task right away for a new spoken
+        request. Unlike `stop`, it does not wait for a fresh frame or show
+        Paused: the next task starts on the newest screenshot."""
+        job = self.job
+        if job and not job.done() and job is not asyncio.current_task():
+            job.cancel()
+            await asyncio.gather(job, return_exceptions=True)
+        if self.current:
+            self.stopped.add(self.current)
+            self.tasks.done(self.current)
+            self.current = None
+        await self.publish_tasks()
 
     async def stop(self, notify=True):
         self.stopping = True

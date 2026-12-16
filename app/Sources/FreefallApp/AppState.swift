@@ -382,7 +382,7 @@ final class AppState: ObservableObject {
         letModelSeeFreefall = d.bool(forKey: "seeFreefall")
         drawingOn = d.object(forKey: "drawingOn") as? Bool ?? true
         drawingsVisible = d.object(forKey: "drawingsVisible") as? Bool ?? true
-        cursorSpeed = Theme.Buddy.Speed(rawValue: d.string(forKey: "cursorSpeed") ?? "") ?? .normal
+        cursorSpeed = Theme.Buddy.Speed(rawValue: d.string(forKey: "cursorSpeed") ?? "") ?? .fast  // reflexes
         onboarded = d.bool(forKey: "onboarded")
         captureMode = CaptureMode(rawValue: d.string(forKey: "captureMode") ?? "") ?? .defaultMode
         privateApp = d.string(forKey: "privateApp") ?? ""
@@ -899,7 +899,7 @@ final class AppState: ObservableObject {
         session?.resumeInput()
         mic.onLevel = nil
         mic.onChunk = { [weak self] c in
-            guard let self, self.handsFreeOn else { return }
+            guard let self, self.handsFreeOn, self.session?.isSpeaking != true else { return }
             self.audioSeq &+= 1
             self.session?.sendAudio(c, seq: self.audioSeq)
         }

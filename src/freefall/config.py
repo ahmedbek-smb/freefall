@@ -205,6 +205,9 @@ class Config:
     # The planner may answer with a question (say "..."). False (this fork):
     # unclear or overheard requests end quietly instead.
     ask_questions: bool = False
+    # Reflexes: the longest `wait` the planner may write (ms); the next turn
+    # gets a fresh screenshot instead. 0 = no cap (up to 10 s).
+    max_wait_ms: int = 1200
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. FREEFALL_POINTER and
@@ -244,7 +247,7 @@ class Config:
     # starts with it a task.
     wake_word: str = ""
     wake_window_s: float = 8.0  # after the wake word alone, the next utterance needs none
-    hands_free_silence_ms: int = 600  # quiet that ends an utterance
+    hands_free_silence_ms: int = 700  # quiet that ends an utterance (shorter cuts people off mid-sentence)
     warm_up: bool = True  # start Codex and send one tiny turn when the brain starts (ChatGPT plan only)
 
     # Ollama: thinking is off by default so thinking models

@@ -45,7 +45,97 @@ _TASKY = re.compile(
 )
 _ARTICLE = re.compile(r"^(a|an|the|my|some|this|that|new)\b", re.I)
 _OPEN_NAME = re.compile(r"^[\w .'&+~/-]+$")
-_POLITE = re.compile(r"^(?:please\s+|hey\s+freefall[,\s]+|freefall[,\s]+|can you\s+|could you\s+)+", re.I)
+_POLITE = re.compile(
+    r"^(?:please\s+|hey\s+freefall[,\s]+|freefall[,\s]+|can you\s+|could you\s+|would you\s+|"
+    r"(?:ok|okay|now|so|and|just|uh|um)[,\s]+|i want you to\s+|i'd like you to\s+|go ahead and\s+)+",
+    re.I,
+)
+
+# Spoken shortcut phrases -> key chord (macOS; cmd becomes control elsewhere).
+# Each runs in about a millisecond, with no model.
+_SHORTCUTS: dict[str, tuple[str, ...]] = {}
+for _phrases, _keys in (
+    (("go back", "back", "previous page", "go to the previous page"), ("cmd", "[")),
+    (("go forward", "forward", "next page"), ("cmd", "]")),
+    (("reload", "refresh", "reload the page", "refresh the page", "reload page", "refresh page"), ("cmd", "r")),
+    (("new tab", "open a new tab", "open new tab", "open a tab"), ("cmd", "t")),
+    (("close tab", "close the tab", "close this tab", "close it"), ("cmd", "w")),
+    (
+        ("reopen tab", "reopen the tab", "reopen closed tab", "reopen the last tab", "undo close tab"),
+        ("cmd", "shift", "t"),
+    ),
+    (("new window", "open a new window", "open new window"), ("cmd", "n")),
+    (("close window", "close the window", "close this window"), ("cmd", "shift", "w")),
+    (("copy", "copy that", "copy it", "copy this"), ("cmd", "c")),
+    (("paste", "paste it", "paste that", "paste here"), ("cmd", "v")),
+    (("cut", "cut that", "cut it"), ("cmd", "x")),
+    (("undo", "undo that", "undo it"), ("cmd", "z")),
+    (("redo", "redo that"), ("cmd", "shift", "z")),
+    (("select all", "select everything"), ("cmd", "a")),
+    (("save", "save it", "save this", "save the file"), ("cmd", "s")),
+    (("find", "search the page", "find on page", "find on the page"), ("cmd", "f")),
+    (
+        (
+            "pause",
+            "play",
+            "pause it",
+            "play it",
+            "resume",
+            "pause the video",
+            "play the video",
+            "resume the video",
+            "pause the music",
+            "play the music",
+            "stop the video",
+        ),
+        ("space",),
+    ),
+    (("mute", "mute it", "mute the video", "unmute", "unmute the video"), ("m",)),
+    (
+        ("full screen", "fullscreen", "go full screen", "make it full screen", "exit full screen"),
+        ("cmd", "control", "f"),
+    ),
+    (("minimize", "minimize it", "minimize the window", "minimize this window"), ("cmd", "m")),
+    (("hide", "hide it", "hide this app", "hide the app"), ("cmd", "h")),
+    (("quit", "quit it", "quit the app", "quit this app"), ("cmd", "q")),
+    (("switch app", "switch apps", "next app", "previous app", "last app", "switch back"), ("cmd", "tab")),
+    (("scroll to the top", "go to the top", "top of the page", "scroll to top", "go to top"), ("cmd", "up")),
+    (
+        ("scroll to the bottom", "go to the bottom", "bottom of the page", "scroll to bottom", "go to bottom"),
+        ("cmd", "down"),
+    ),
+    (("enter", "press enter", "submit", "send it", "hit enter"), ("return",)),
+    (("escape", "cancel", "close the dialog", "close the popup"), ("escape",)),
+    (("go to the address bar", "address bar", "focus the address bar"), ("cmd", "l")),
+):
+    for _p in _phrases:
+        _SHORTCUTS[_p] = _keys
+
+BROWSERS = {
+    "safari",
+    "google chrome",
+    "chrome",
+    "arc",
+    "firefox",
+    "microsoft edge",
+    "brave browser",
+    "chromium",
+    "opera",
+    "orion",
+    "dia",
+    "zen",
+    "vivaldi",
+    "safari technology preview",
+}
+_SITE = re.compile(
+    r"^(?:go\s+to|open|visit|load|navigate\s+to|take\s+me\s+to)\s+(?:the\s+)?([a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/\S*)?)$",
+    re.I,
+)
+_SITE_NAME = re.compile(
+    r"^(?:go\s+to|visit|take\s+me\s+to|open\s+up)\s+(?:the\s+)?([a-z0-9][a-z0-9 -]{1,30}?)(?:\s+website|\s+site)?$",
+    re.I,
+)
+_SEARCH = re.compile(r"^(?:search(?:\s+google)?(?:\s+for)?|google|look\s+up|look\s+for|find\s+me)\s+(.{2,120})$", re.I)
 _SCROLL = re.compile(
     r"^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$",
     re.I,
@@ -75,7 +165,7 @@ class InstantError(ValueError):
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # open | scroll | press | click | type | repeat
+    kind: str  # open | scroll | press | click | type | repeat | lines
     text: str = ""  # open: the name; type: the text
     keys: tuple[str, ...] = ()
     dx: int = 0
@@ -84,13 +174,14 @@ class Intent:
     count: int = 1
     scale: float = 1.0  # repeat: 1 = again, 0.5 = a little more
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
+    lines: tuple[str, ...] = ()  # lines: ready command lines (browser address bar)
 
 
 def _clean(text: str) -> str:
     s = text.strip().replace("’", "'")
     s = _POLITE.sub("", s)
     s = re.sub(r",?\s+please[.!]*$", "", s, flags=re.I)
-    return s.rstrip(" .!").strip()
+    return s.rstrip(" .!?").strip()
 
 
 def _quoted(s: str) -> str | None:
@@ -108,6 +199,7 @@ def match(
     last_scroll: tuple[float, int, int] | None = None,
     now: float | None = None,
     platform: str | None = None,
+    frontmost: str | None = None,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -121,6 +213,35 @@ def match(
     if not s:
         return None
     low = s.lower()
+    mac = resolve_platform(platform) == "macos"
+
+    keys = _SHORTCUTS.get(low)
+    if keys is not None:
+        if not mac:
+            keys = tuple("control" if k == "cmd" else k for k in keys if not (k == "control" and "cmd" in keys))
+        return Intent("press", keys=keys)
+
+    # In a browser: sites and searches go through the address bar, no model.
+    in_browser = (frontmost or "").strip().lower() in BROWSERS
+    if in_browser:
+        bar = "cmd+l" if mac else "control+l"
+        m = _SITE.match(s)
+        if m:
+            return Intent("lines", lines=(f"press {bar}", "type " + quote(m.group(1)), "press return"))
+        m = _SEARCH.match(s)
+        if m and "\n" not in m.group(1):
+            q = m.group(1).strip().strip("\"'")
+            q = re.sub(
+                r"\s+(?:in|on|with|using)\s+(?:the\s+)?(?:browser|google|" + "|".join(map(re.escape, BROWSERS)) + r")$",
+                "",
+                q,
+                flags=re.I,
+            )
+            return Intent("lines", lines=(f"press {bar}", "type " + quote(q), "press return"))
+        m = _SITE_NAME.match(s)
+        if m and not _TASKY.search(m.group(1)) and m.group(1).lower() not in {"sleep", "bed", "work", "it"}:
+            name = m.group(1).strip().lower().replace(" ", "")
+            return Intent("lines", lines=(f"press {bar}", "type " + quote(name + ".com"), "press return"))
     verb, _, rest = s.partition(" ")
     verb = verb.lower()
     rest = rest.strip()
@@ -263,6 +384,8 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         return ["type " + quote(intent.text)]
     if k == "open":
         return ["open " + quote(intent.text)]
+    if k == "lines":
+        return list(intent.lines)
     if k == "click":
         if pointer is None:
             raise InstantError(

@@ -14,6 +14,13 @@ public protocol SpeechEngine: AnyObject {
     func speak(_ text: String)
     /// Stop now and drop everything queued.
     func stop()
+    /// True while a line is playing (hands-free ignores the mic meanwhile,
+    /// so Freefall never hears itself).
+    var isSpeaking: Bool { get }
+}
+
+public extension SpeechEngine {
+    var isSpeaking: Bool { false }
 }
 
 /// What the user picked in Settings > Voice.
@@ -87,6 +94,8 @@ public final class SystemSpeech: SpeechEngine {
     }
 
     public func stop() { synth.stopSpeaking(at: .immediate) }
+
+    public var isSpeaking: Bool { synth.isSpeaking }
 
     /// Installed voices for the Settings picker: (identifier, "Name (language)").
     public static var voices: [(id: String, name: String)] {

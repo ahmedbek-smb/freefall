@@ -97,6 +97,8 @@ class BrainConfig:
     language: str = ""
     # False: the planner never asks the user a question (hands-free).
     ask: bool = True
+    # Longest `wait` a planner line may sleep (ms); 0 = up to MAX_WAIT_MS.
+    max_wait_ms: int = 0
     # Guide mode: the teaching prompt, and every line outside GUIDE_VERBS is
     # refused here before the safety gate or the client sees it. A turn that
     # does not ask to inspect ends the run: the user acts next.
@@ -1105,6 +1107,9 @@ class Brain:
                 if item is None:
                     return
                 cmd, timing, assessment = item
+                if cmd.verb == "wait" and self.cfg.max_wait_ms and cmd.args.get("ms", 0) > self.cfg.max_wait_ms:
+                    # Reflexes: a long sleep is never better than a fresh look.
+                    cmd.args["ms"] = self.cfg.max_wait_ms
                 if self._hold is not None:
                     await self._hold.wait()  # an overlapped step_done may still end the task
                 await self._dispatch(cmd, timing, frame, assessment)
