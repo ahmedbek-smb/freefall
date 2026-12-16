@@ -81,7 +81,9 @@ struct OverlayRootView: View {
                     .position(local(r.point))
                     .allowsHitTesting(false)
             }
-            if model.orbOn && origin == .zero {  // main screen, bottom centre
+            // Main screen, bottom centre: during a voice session, and always
+            // when the buddy (the pointer that trails yours) is hidden.
+            if (model.orbOn || !model.visible) && origin == .zero {
                 OrbView(model: model, time: pose.time)
                     .background(GeometryReader { g in
                         Color.clear.preference(key: OrbFrameKey.self, value: g.frame(in: .named("overlay")))

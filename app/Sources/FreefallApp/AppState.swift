@@ -375,7 +375,7 @@ final class AppState: ObservableObject {
         confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? false  // this fork: never ask
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
         countdown = min(10, max(1, storedCountdown))
-        showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
+        showBuddy = d.object(forKey: "showBuddy") as? Bool ?? false  // the orb alone, unless turned on
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
         handsFree = d.object(forKey: "handsFree") as? Bool ?? true
         speed = d.object(forKey: "speed") as? Double ?? 0.5

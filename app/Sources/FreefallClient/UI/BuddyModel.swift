@@ -163,10 +163,19 @@ public final class BuddyModel: ObservableObject {
         }
     }
 
-    public func showError(_ text: String) { set(state: .error, text: String(text.prefix(40))) }
+    public func showError(_ text: String) {
+        set(state: .error, text: String(text.prefix(40)))
+        if !visible { orbCaption(role: "agent", text: String(text.prefix(80))) }
+    }
 
-    public func say(_ text: String) { bubble = Bubble(text: text, style: .say, start: Self.now) }
-    public func transcript(_ text: String) { bubble = Bubble(text: text, style: .transcript, start: Self.now) }
+    // With the buddy hidden, the orb is the whole UI: its captions carry what
+    // the bubble would have said.
+    public func say(_ text: String) {
+        if visible { bubble = Bubble(text: text, style: .say, start: Self.now) } else { orbCaption(role: "agent", text: text) }
+    }
+    public func transcript(_ text: String) {
+        if visible { bubble = Bubble(text: text, style: .transcript, start: Self.now) } else { orbCaption(role: "user", text: text) }
+    }
 
     public func requestConfirm(id: String, summary: String, countdown: Double) {
         confirm = Confirm(id: id, summary: summary, total: max(1, countdown), start: Self.now)
