@@ -697,6 +697,11 @@ class Session:
         elif (line := draw.feedback_line(kind, ids, by)) not in self.draw_notes:
             self.draw_notes = (self.draw_notes + [line])[-4:]
 
+    def screen_decider(self):
+        if getattr(self, "_screen_decider", None) is None:
+            self._screen_decider = _screen_decider(self.cfg)
+        return self._screen_decider
+
     def describe(self, t):
         if t is None:
             raise ValueError("unknown task")
@@ -1348,7 +1353,7 @@ class Session:
                 if thinking:
                     await self.label("Thinking")
                 try:
-                    answers = await get_decider(self.cfg.decider, self.cfg).decide(
+                    answers = await self.screen_decider().decide(
                         [Question(**q) for q in args["questions"]],
                         images=self.ring.latest(),
                     )
@@ -1358,6 +1363,18 @@ class Session:
                 return [asdict(a) for a in answers]
             case _:
                 raise ValueError("unknown operation")
+
+
+def _screen_decider(cfg):
+    """For `decide` (an agent asking about the screen): the offline decider
+    cannot see, so it would only guess. Then the planner answers, with its
+    fallback chain, through the structured decider."""
+    from ..config import split_spec
+    from ..decide.structured import StructuredDecider
+
+    if split_spec(cfg.decider)[0] in ("local", "heuristic", "none", ""):
+        return StructuredDecider(_planner(cfg, cfg.provider))
+    return get_decider(cfg.decider, cfg)
 
 
 def _planner(cfg, spec: str):
