@@ -133,3 +133,17 @@ def _tests_do_not_depend_on_the_host(request: pytest.FixtureRequest, monkeypatch
     yield
     if problems:
         pytest.fail("this test depends on the OS it runs on:\n  " + "\n  ".join(sorted(set(problems))))
+
+
+@pytest.fixture(autouse=True)
+def _no_planner_warm_up(monkeypatch, request):
+    """The brain warms up Codex at start (ChatGPT plan default): never in tests."""
+    if request.node.get_closest_marker("warm_up"):
+        return
+
+    async def _skip(cfg):
+        return None
+
+    import freefall.server as server
+
+    monkeypatch.setattr(server, "warm_up_planner", _skip)

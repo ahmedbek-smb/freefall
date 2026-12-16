@@ -175,8 +175,35 @@ def ws_logger() -> logging.Logger:
     return log
 
 
+WARM_UP_VENDORS = ("chatgpt", "codex")
+
+
+async def warm_up_planner(cfg) -> None:
+    """Start the planner's Codex app-server and send one tiny turn while the
+    brain waits for the app, so the user's first request does not pay for
+    Codex starting up. Only for the ChatGPT plan (no per-token charge); a
+    failure is printed and ignored, and the first real turn retries."""
+    from ..config import split_spec
+    from ..providers import Message, get_provider
+
+    if split_spec(cfg.provider)[0] not in WARM_UP_VENDORS:
+        return
+    t0 = asyncio.get_running_loop().time()
+    try:
+        provider = get_provider(cfg.provider, cfg)
+        msgs = [Message("system", 'Reply with exactly: done "ok"'), Message("user", "warm-up")]
+        async for _ in provider.stream(msgs, max_tokens=20):
+            pass
+        print(f"planner warmed up in {asyncio.get_running_loop().time() - t0:.1f} s", flush=True)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # never stop the brain over a warm-up
+        print(f"note: planner warm-up failed ({type(exc).__name__}); the first request starts Codex", flush=True)
+
+
 async def serve(host, port, cfg):
     hub = Hub(cfg)
+    warm = asyncio.create_task(warm_up_planner(cfg)) if getattr(cfg, "warm_up", True) else None  # noqa: F841
     path = socket_path(port)
     async with listen(hub.websocket, host, port, max_size=8 << 20, origins=[None], logger=ws_logger()):
         if sys.platform == "win32":

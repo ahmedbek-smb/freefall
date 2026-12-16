@@ -110,6 +110,7 @@ freefall = ["tested_models.json", "update_keys.json"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["warm_up: runs the real brain warm-up (not stubbed out)"]
 
 # CI gate (make ci, docs in CONTRIBUTING.md). Ruff runs on every Python file in
 # the repo; files ignored by git are skipped.
