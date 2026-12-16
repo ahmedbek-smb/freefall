@@ -144,6 +144,9 @@ def _candidate_dirs(home: Path) -> list[str]:
         str(home / ".bun/bin"),
         str(home / ".volta/bin"),
         str(home / ".cargo/bin"),
+        # The Codex CLI that ships inside the ChatGPT desktop app.
+        "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin",
+        str(home / "Applications/ChatGPT.app/Contents/Resources/codex-cli/bin"),
     ]
     dirs += sorted(glob(str(home / ".nvm/versions/node/*/bin")), reverse=True)
     return dirs

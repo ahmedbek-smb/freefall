@@ -18,6 +18,12 @@
   <img src="assets/freefall-hook-talk-small.gif" alt="Freefall in motion: you say what you want, and the Freefall companion flies to the right spot on screen and does it." width="420">
 </p>
 
+> **This fork runs on your ChatGPT plan through the Codex CLI, with no API key.**
+> It finds the Codex CLI that ships inside the ChatGPT desktop app
+> (`/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`) as well as the usual
+> install folders, and defaults to `provider = "chatgpt:"` with the offline `local` safety checker.
+> Sign in once with `codex login` (or by opening the ChatGPT app), then `make app`.
+
 Freefall is a voice and screen agent for macOS that works with any model: OpenAI, Anthropic, Google Gemini, OpenRouter or a model running on your own machine. It streams your screen and your voice, starts acting while you are still talking, and hands quick judgments to a fast decision model so the big model only plans.
 
 ## Install
