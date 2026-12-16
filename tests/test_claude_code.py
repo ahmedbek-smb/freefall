@@ -146,3 +146,27 @@ def test_get_planner_wraps_only_with_fallbacks():
 def test_json_lines_only():
     # The fake CLI must speak the same stream-json the real one does.
     assert json.loads('{"type": "result"}')["type"] == "result"
+
+
+def test_a_key_can_come_from_a_keychain_item(monkeypatch):
+    import subprocess
+
+    from freefall import config as cfgmod
+    from freefall.redact import redact
+
+    calls = []
+
+    def fake_run(argv, **kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout="sk-abcdefghijklmnop\n", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    cfgmod._keychain_cache.clear()
+    c = cfgmod.Config(key_keychain={"qwen": "svc.example/acct"})
+    assert c.api_key("qwen") == "sk-abcdefghijklmnop"
+    assert c.api_key("qwen") == "sk-abcdefghijklmnop" and len(calls) == 1  # read once
+    assert calls[0] == ["/usr/bin/security", "find-generic-password", "-s", "svc.example", "-a", "acct", "-w"]
+    assert "sk-abcdefghijklmnop" not in redact("boom sk-abcdefghijklmnop")
+    assert c.api_key_source("qwen") == "Keychain item svc.example"
+    cfgmod._keychain_cache.clear()

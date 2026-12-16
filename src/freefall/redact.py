@@ -87,6 +87,15 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
 ]
 
 
+_extra_values: set[str] = set()
+
+
+def remember_value(value: str) -> None:
+    """Scrub this secret (e.g. a key read from the Keychain) from errors."""
+    if value:
+        _extra_values.add(value)
+
+
 def remember_env(name: str) -> None:
     """Treat env var `name` as holding a secret from now on."""
     if name:
@@ -103,7 +112,7 @@ def _secret_env_names() -> set[str]:
 
 def configured_secrets() -> list[str]:
     """Values of every key env var that is set, longest first."""
-    values = {os.environ.get(n, "") for n in _secret_env_names()}
+    values = {os.environ.get(n, "") for n in _secret_env_names()} | _extra_values
     return sorted((v for v in values if len(v) >= _MIN_SECRET_LEN), key=len, reverse=True)
 
 

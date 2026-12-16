@@ -80,6 +80,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "base_urls",
         "keys",
         "key_envs",
+        "key_keychain",
         "decider",
         "risk_check",
         "risk_threshold",
@@ -274,6 +275,11 @@ class Config:
 
     key_envs: dict[str, list[str]] = field(default_factory=lambda: {k: list(v) for k, v in DEFAULT_KEY_ENVS.items()})
     base_urls: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_BASE_URLS))
+    # A vendor's key from a login Keychain item another app of yours keeps,
+    # e.g. {qwen = "local.keyvahousing.studio.coordinator"} (Keyva's Qwen key),
+    # or "service/account". Read at use time with `security`, so macOS asks you
+    # once whether to allow it. Used only when no env var holds the key.
+    key_keychain: dict[str, str] = field(default_factory=dict)
 
     # ---- secrets (never stored, read from env at call time) ----
     def api_key(self, vendor: str) -> str | None:
@@ -281,13 +287,16 @@ class Config:
             value = os.environ.get(name)
             if value:
                 return value
-        return None
+        item = self.key_keychain.get(vendor)
+        return keychain_secret(item) if item else None
 
     def api_key_source(self, vendor: str) -> str | None:
         """Name of the env var that supplies the key (never the value)."""
         for name in self.key_envs.get(vendor, []):
             if os.environ.get(name):
                 return name
+        if self.key_keychain.get(vendor):
+            return f"Keychain item {self.key_keychain[vendor].split('/')[0]}"
         return None
 
     def base_url(self, vendor: str) -> str:
@@ -474,3 +483,29 @@ def split_spec(spec: str) -> tuple[str, str]:
     if not sep:
         return vendor.strip().lower(), ""
     return vendor.strip().lower(), rest.strip()
+
+
+_keychain_cache: dict[str, str | None] = {}
+
+
+def keychain_secret(item: str) -> str | None:
+    """The password of a login Keychain item ("service" or "service/account"),
+    read once per process with /usr/bin/security; None when missing or denied.
+    The value is remembered for scrubbing and never logged."""
+    if item in _keychain_cache:
+        return _keychain_cache[item]
+    import subprocess
+
+    service, _, account = item.partition("/")
+    argv = ["/usr/bin/security", "find-generic-password", "-s", service, *(["-a", account] if account else []), "-w"]
+    try:
+        out = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+        value = out.stdout.strip() if out.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        value = ""
+    if value:
+        from .redact import remember_value
+
+        remember_value(value)
+    _keychain_cache[item] = value or None
+    return value or None
