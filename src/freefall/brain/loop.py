@@ -273,7 +273,8 @@ class Brain:
         self._moving_back = False  # the let-go move back is out and has not finished
         self.decider = decider
         self.ring = ring
-        self.space = coordinate_space(provider, (config or BrainConfig()).coordinate_space)
+        self._space_override = (config or BrainConfig()).coordinate_space
+        coordinate_space(provider, self._space_override)  # an unknown override fails here, at start
         self.executor = executor
         self.gate = gate
         self.clock = clock
@@ -538,6 +539,11 @@ class Brain:
         if not self._client_stale and (f := self.client_focus()):
             out.append(f)
         return out
+
+    @property
+    def space(self) -> str:
+        """Per turn: a fallback planner may point in another space (Qwen: 0-1000)."""
+        return coordinate_space(self.provider, self._space_override)
 
     def _plan(self, cmd: Command) -> dict:
         """What the safety gate needs about where a line lands, as

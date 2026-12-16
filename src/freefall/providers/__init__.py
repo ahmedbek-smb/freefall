@@ -9,7 +9,17 @@ from typing import Any
 from ..config import Config, split_spec
 from .base import Frame, Message, Provider, ProviderError, StreamTiming, ToolSpec
 
-__all__ = ["get_provider", "VENDORS", "Provider", "Message", "Frame", "ToolSpec", "StreamTiming", "ProviderError"]
+__all__ = [
+    "get_provider",
+    "get_planner",
+    "VENDORS",
+    "Provider",
+    "Message",
+    "Frame",
+    "ToolSpec",
+    "StreamTiming",
+    "ProviderError",
+]
 
 # vendor alias -> module name inside freefall.providers
 VENDORS: dict[str, str] = {
@@ -32,6 +42,7 @@ VENDORS: dict[str, str] = {
     "vllm": "openai_compatible",
     "chatgpt": "chatgpt",
     "codex": "chatgpt",
+    "claude-code": "claude_code",  # the user's Claude plan through Claude Code, no key
     "qwen": "openai_compatible",  # Alibaba Model Studio (DashScope), OpenAI-compatible mode
     "fake": "fake",
 }
@@ -61,7 +72,7 @@ def get_provider(spec: str, config: Config | None = None) -> Provider:
     mod_name = VENDORS.get(vendor)
     if mod_name is None:
         raise ValueError(f"unknown provider vendor {vendor!r}; known: {', '.join(sorted(VENDORS))}")
-    if not model and vendor not in ("fake", "chatgpt", "codex"):  # chatgpt: = Codex's default model
+    if not model and vendor not in ("fake", "chatgpt", "codex", "claude-code"):  # chatgpt: = Codex's default model
         raise ValueError(f"provider spec {spec!r} needs a model, e.g. {vendor}:<model>")
     try:
         module = importlib.import_module(f"{__name__}.{mod_name}")
@@ -69,3 +80,14 @@ def get_provider(spec: str, config: Config | None = None) -> Provider:
         raise ValueError(f"provider {vendor!r} is not available in this build ({exc.name})") from exc
     extra = {"vendor": vendor} if mod_name == "openai_compatible" else {}  # qwen included
     return instantiate(module, "Provider", model, config, **extra)
+
+
+def get_planner(config: Config, spec: str | None = None) -> Provider:
+    """The planner: `spec` (or config.provider), wrapped in a fallback chain
+    when config.provider_fallbacks names other planners."""
+    from .fallback import FallbackProvider, chain
+
+    specs = chain(spec or config.provider, getattr(config, "provider_fallbacks", []) or [])
+    if len(specs) == 1:
+        return get_provider(specs[0], config)
+    return FallbackProvider(specs, lambda s: get_provider(s, config))

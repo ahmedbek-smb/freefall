@@ -33,6 +33,7 @@ from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
 from ..decide import Question, get_decider
 from ..providers import get_provider
+from ..providers.fallback import FallbackProvider, chain
 from ..redact import redact
 from ..tasks import TaskStore
 from ..elements import ElementStore
@@ -743,7 +744,7 @@ class Session:
         sink.held.keys = list(self.state.get("held", []))
         guide = self.mode == "guide"
         b = SessionBrain(
-            provider=model or get_provider(provider or cfg.provider, cfg),
+            provider=model or _planner(cfg, provider or cfg.provider),
             decider=decision,
             ring=self.ring,
             executor=sink,
@@ -1357,3 +1358,12 @@ class Session:
                 return [asdict(a) for a in answers]
             case _:
                 raise ValueError("unknown operation")
+
+
+def _planner(cfg, spec: str):
+    """The planner, wrapped in a fallback chain when config.provider_fallbacks
+    names other planners (another subscription for when this one runs out)."""
+    specs = chain(spec, getattr(cfg, "provider_fallbacks", []) or [])
+    if len(specs) == 1:
+        return get_provider(specs[0], cfg)
+    return FallbackProvider(specs, lambda s: get_provider(s, cfg))

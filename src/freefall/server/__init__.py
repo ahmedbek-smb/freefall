@@ -175,7 +175,7 @@ def ws_logger() -> logging.Logger:
     return log
 
 
-WARM_UP_VENDORS = ("chatgpt", "codex")
+WARM_UP_VENDORS = ("chatgpt", "codex", "claude-code")
 
 
 async def warm_up_planner(cfg) -> None:
@@ -191,6 +191,10 @@ async def warm_up_planner(cfg) -> None:
     t0 = asyncio.get_running_loop().time()
     try:
         provider = get_provider(cfg.provider, cfg)
+        if hasattr(provider, "warm"):  # Claude Code: start the shared spare process, no turn
+            await provider.warm()
+            print("planner process started", flush=True)
+            return
         msgs = [Message("system", 'Reply with exactly: done "ok"'), Message("user", "warm-up")]
         async for _ in provider.stream(msgs, max_tokens=20):
             pass

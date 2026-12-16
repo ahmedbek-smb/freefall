@@ -57,6 +57,8 @@ public enum BrainLaunch {
                  keyHint: "Alibaba Model Studio key (Singapore): modelstudio.console.alibabacloud.com"),
         Provider(name: ChatGPTPlan.providerName, vendor: "chatgpt", keyAccount: nil,
                  defaultModel: "default", keyHint: "Uses your own Codex CLI (codex login), no API key"),
+        Provider(name: "Claude plan", vendor: "claude-code", keyAccount: nil,
+                 defaultModel: "sonnet", keyHint: "Uses your own Claude Code sign-in (your Claude plan), no API key"),
         Provider(name: "Demo", vendor: "fake", keyAccount: nil,
                  defaultModel: "demo", keyHint: "A scripted model for a first look: no key, no network"),
     ]
@@ -71,6 +73,10 @@ public enum BrainLaunch {
                     ("gpt-6.2-sol", "GPT-6.2 Sol"),
                     ("gpt-6.3-astra", "GPT-6.3 Astra (smartest, slower)"),
                     ("default", "Codex default")]
+        case "claude-code":
+            return [("sonnet", "Claude Sonnet (accurate, ~1 s a turn)"),
+                    ("haiku", "Claude Haiku (fastest)"),
+                    ("opus", "Claude Opus (smartest, slower)")]
         case "qwen":
             return [("qwen4-max", "Qwen4-Max (same as Keyva)"),
                     ("qwen-vl-max", "Qwen-VL-Max (vision)"),
@@ -81,7 +87,7 @@ public enum BrainLaunch {
     }
 
     /// Providers shown in the quick model menu (no API key per token for the first).
-    public static let quickProviders = [ChatGPTPlan.providerName, "Qwen"]
+    public static let quickProviders = [ChatGPTPlan.providerName, "Claude plan", "Qwen"]
 
     /// Every Keychain account the app can store (Settings > Models > API keys).
     public static var keyAccounts: [String] { providers.compactMap(\.keyAccount) }

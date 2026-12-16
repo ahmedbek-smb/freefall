@@ -90,6 +90,8 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "dexter_url",
         "dexter_allow_cleartext",
         "codex_bin",
+        "claude_bin",
+        "provider_fallbacks",
         # Hands-free: a cloned repo must not make the always-open mic act on
         # any speech by clearing the wake word.
         "wake_word",
@@ -243,6 +245,10 @@ class Config:
     # install folders, then absolute PATH folders; else an absolute path. Never
     # installed or downloaded by Freefall, and never set by ./freefall.toml.
     codex_bin: str = ""
+    claude_bin: str = ""  # "" = find Claude Code (PATH, ~/.local/bin, the Claude desktop app)
+    # Planners tried in order when the current one hits a usage limit or fails
+    # to answer, e.g. ["claude-code:sonnet", "qwen:qwen3.8-vl-flash"].
+    provider_fallbacks: list[str] = field(default_factory=list)
     codex_effort: str = "low"  # reasoning effort per planner turn; "" = the model's default
     # Hands-free (the app keeps the mic open): "" (this fork's default) acts on
     # everything heard; a word such as "freefall" makes only speech that
