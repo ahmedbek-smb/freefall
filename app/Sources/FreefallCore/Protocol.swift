@@ -140,7 +140,10 @@ public struct SessionCreate: Codable, Equatable, Sendable {
 /// the offline fake stay reachable from `freefall-client` for development only.
 public enum LiveProviders {
     public static let appDefault = "gemini-live:gemini-4-live"
-    public static let appVendors: Set<String> = ["gemini-live", "gemini", "openai-realtime", "realtime", "openai"]
+    public static let appVendors: Set<String> = ["gemini-live", "gemini", "openai-realtime", "realtime", "openai",
+                                                 "qwen", "qwen-omni", "dashscope"]
+    /// Qwen Omni realtime on Alibaba Model Studio (DASHSCOPE_API_KEY).
+    public static let qwen = "qwen:qwen3.8-omni-flash-realtime"
 
     /// `spec` when the app may use it, else the default.
     public static func forApp(_ spec: String?) -> String {

@@ -1014,9 +1014,11 @@ class Session:
         if provider is not None and not isinstance(provider, str):
             raise ValueError("invalid live provider")
         spec = provider or cfg.live_provider
-        if voice_stays_local(cfg) and split_spec(spec)[0] != "fake":
+        if split_spec(cfg.stt)[0] == "whisper-local" and split_spec(spec)[0] != "fake":
             # Live streams the microphone to its model; "voice stays on this
-            # Mac" (stt = whisper-local) rules that out, so refuse in code.
+            # Mac" (stt = whisper-local, a privacy choice) rules that out, so
+            # refuse in code. An on-device speech model picked for speed
+            # (parakeet:, whisper:) does not: turning Live on is the choice.
             await self.emit(
                 "live.state",
                 on=False,
