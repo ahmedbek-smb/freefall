@@ -621,6 +621,8 @@ class Session:
                         self.mode = "dry-run"
             case "computer.command.results":
                 for r in d["results"]:
+                    if r.get("ok") is False:
+                        print(f"command failed: {r.get('error')}", file=sys.stderr, flush=True)
                     if r["cmd_id"] == getattr(self, "cmd_id", None):
                         self.resolve(r["cmd_id"], r)
             case "confirm.reply":

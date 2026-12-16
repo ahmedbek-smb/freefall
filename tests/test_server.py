@@ -18,7 +18,7 @@ from freefall.decide.fake import FakeDecider
 from freefall.providers.fake import FakeProvider
 from freefall.server import Hub
 from freefall.server.session import HEADER, Session
-from freefall.server.dispatch import WireGate, stale
+from freefall.server.dispatch import WireGate, checked_seq, stale
 from freefall.commands import parse_line
 
 # Use a shortcut that triggers the real platform's confirmation rule.
@@ -269,6 +269,23 @@ def test_region_freshness():
     s.media(frame(19, "red"))
     assert not stale(cmd, old, s.ring.newest(), old.t + 1)
     assert stale(cmd, old, s.ring.newest(), old.t + 2)
+    s.tasks.close()
+
+
+def test_a_checked_click_is_current_as_of_the_newest_frame():
+    """After a slow planner turn the client measures staleness from the
+    newest frame when the pixels around the target are unchanged there, and
+    from the planned frame when they changed."""
+    s = Session(Config())
+    s.media(frame())
+    old = s.ring.newest()
+    cmd = parse_line("click 5 5")
+    s.media(frame(18))  # the change is away from the point
+    same = s.ring.newest()
+    assert checked_seq(cmd, old, same) == same.seq
+    s.media(frame(19, "red"))  # the point itself changed
+    assert checked_seq(cmd, old, s.ring.newest()) == old.seq
+    assert checked_seq(parse_line("press return"), old, same) == old.seq
     s.tasks.close()
 
 

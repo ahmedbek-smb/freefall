@@ -196,6 +196,27 @@ def _quoted(s: str) -> str | None:
 _APP_DIRS = ("/Applications", "/System/Applications", "/System/Applications/Utilities", "~/Applications")
 
 
+def _app_keys() -> list[str]:
+    import os
+
+    keys = []
+    for d in _APP_DIRS:
+        try:
+            names = os.listdir(os.path.expanduser(d))
+        except OSError:
+            continue
+        keys += [re.sub(r"[^a-z0-9]", "", n[:-4].lower()) for n in names if n.endswith(".app")]
+    return keys
+
+
+def cut_app_name(spoken: str) -> bool:
+    """True when `spoken` is only the start of a longer installed app's name
+    ("activity" of Activity Monitor): the rest of the name is still coming."""
+    key = re.sub(r"[^a-z0-9]", "", spoken.lower())
+    keys = _app_keys()
+    return bool(key) and key not in keys and any(k.startswith(key) for k in keys)
+
+
 def installed_name(spoken: str) -> str:
     """The installed app a spoken name means: "text edit" -> "TextEdit",
     "activity monitor" -> "Activity Monitor". Unchanged when nothing matches."""
@@ -296,6 +317,8 @@ def match(
             or name.lower() in {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab"}
         ):
             return None
+        if cut_app_name(name):
+            return None  # "open activity": wait for "monitor"
         return Intent("open", text=installed_name(name))
 
     m = _SCROLL.match(low)

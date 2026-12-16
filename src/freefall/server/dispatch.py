@@ -48,6 +48,39 @@ def crop_png(frame, a):
     return dict(png=base64.b64encode(buf.getvalue()).decode("ascii"), width=crop.width, height=crop.height)
 
 
+def checked_seq(cmd, frame, latest):
+    """The frame the client should measure staleness from. `stale` has just
+    compared the pixels around the target in `latest` with the planned frame
+    (same size and display), so a point command is current as of `latest`:
+    the client then refuses it only if the screen changes after that, not
+    for changes elsewhere near the point during a slow planner turn."""
+    if latest is None or latest is frame or cmd.verb in ELEMENT_REF_VERBS or not target(cmd, frame):
+        return frame.seq
+    if (frame.width, frame.height, frame.meta.get("display")) != (
+        latest.width,
+        latest.height,
+        latest.meta.get("display"),
+    ):
+        return frame.seq
+    return max(frame.seq, latest.seq) if same_target(cmd, frame, latest) else frame.seq
+
+
+def same_target(cmd, frame, latest) -> bool:
+    """The pixels around the command's target are the same in both frames."""
+    if frame.jpeg == latest.jpeg:
+        return True
+    point = target(cmd, frame)
+    x, y = point["x"], point["y"]
+    u, v = cmd.args.get("x2", x), cmd.args.get("y2", y)
+    box = (min(x, u) - 8, min(y, v) - 8, max(x, u) + 9, max(y, v) + 9)
+
+    def pixels(f):
+        with Image.open(BytesIO(f.jpeg)) as im:
+            return im.crop(box).tobytes()
+
+    return pixels(frame) == pixels(latest)
+
+
 def stale(cmd, frame, latest, now):
     if cmd.verb in ELEMENT_REF_VERBS:
         return False  # the client re-reads the element itself before acting
@@ -60,17 +93,7 @@ def stale(cmd, frame, latest, now):
         latest.meta.get("display"),
     ):
         return True
-    if frame.jpeg == latest.jpeg:
-        return False
-    x, y = point["x"], point["y"]
-    u, v = cmd.args.get("x2", x), cmd.args.get("y2", y)
-    box = (min(x, u) - 8, min(y, v) - 8, max(x, u) + 9, max(y, v) + 9)
-
-    def pixels(f):
-        with Image.open(BytesIO(f.jpeg)) as im:
-            return im.crop(box).tobytes()
-
-    return pixels(frame) != pixels(latest)
+    return not same_target(cmd, frame, latest)
 
 
 class WireGate(SafetyGate):
@@ -198,7 +221,8 @@ class WireSink(Executor):
                 s.last_scroll = (s.clock.now(), cmd.args["dx"], cmd.args["dy"])
             return res
         s.validate_mode(s.mode)
-        if stale(cmd, frame, s.ring.newest(), s.clock.now()):
+        latest = s.ring.newest()
+        if stale(cmd, frame, latest, s.clock.now()):
             return ExecResult(cmd, error="stale_target")
         if cmd.verb == "inspect":
             await s.emit("ink.draw", shape="rect", params=cmd.args, color="#4285ff", ttl_ms=1200)
@@ -206,7 +230,7 @@ class WireSink(Executor):
             cmd_id=s.cmd_id,
             line=cmd.raw,
             seq=frame.seq,
-            frame_seq=frame.seq,
+            frame_seq=checked_seq(cmd, frame, latest),
             mode=s.mode,
         )
         if point := target(cmd, frame):
