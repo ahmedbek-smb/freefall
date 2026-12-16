@@ -695,12 +695,15 @@ public final class ClientSession {
                 live = l.on ? l : nil
                 if !l.on { voice.flush() }
                 overlay?.model.set(state: l.on ? .listening : .idle)
+                overlay?.model.orbOn = l.on
                 if let e = l.error { overlay?.model.showError(e) }
                 events.liveState(l)
             }
         case EventType.liveTranscript:
             if let t = try? env.payload(LiveTranscript.self) {
-                if t.role == "user" { overlay?.model.transcript(t.text) } else { overlay?.model.say(t.text) }
+                if overlay?.model.orbOn == true {
+                    overlay?.model.orbCaption(role: t.role, text: t.text)  // captions under the orb, not a bubble
+                } else if t.role == "user" { overlay?.model.transcript(t.text) } else { overlay?.model.say(t.text) }
                 events.liveTranscript(t)
             }
         case EventType.liveActivity:

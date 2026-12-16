@@ -32,6 +32,11 @@ final class OverlayPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+struct OrbFrameKey: PreferenceKey {
+    static let defaultValue = CGRect.null
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = value.union(nextValue()) }
+}
+
 struct PillFrameKey: PreferenceKey {
     static var defaultValue: CGRect = .null
     static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
@@ -76,6 +81,13 @@ struct OverlayRootView: View {
                     .position(local(r.point))
                     .allowsHitTesting(false)
             }
+            if model.orbOn && origin == .zero {  // main screen, bottom centre
+                OrbView(model: model, time: pose.time)
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: OrbFrameKey.self, value: g.frame(in: .named("overlay")))
+                    })
+                    .position(x: size.width / 2, y: size.height - 120)
+            }
             if model.visible && onThisScreen {
                 BuddyView(state: model.state, micLevel: model.micLevel, time: pose.time, breath: pose.breath,
                           burst: model.burstStart.map { pose.time - $0 })
@@ -106,6 +118,9 @@ struct OverlayRootView: View {
         .frame(width: size.width, height: size.height)
         .onPreferenceChange(PillFrameKey.self) { r in
             model.pillRect = r.isNull ? nil : r.offsetBy(dx: origin.x, dy: origin.y)
+        }
+        .onPreferenceChange(OrbFrameKey.self) { r in
+            model.orbRect = r.isNull || !model.orbOn ? nil : r.offsetBy(dx: origin.x, dy: origin.y)
         }
         .accessibilityHidden(model.confirm == nil)
     }
@@ -275,10 +290,12 @@ public final class OverlayController {
         drawing.step(pointer: pointer, now: model.pose.time)
         // Clicks pass through except over a pill.
         let pill = model.pillRect?.insetBy(dx: -2, dy: -2)
+        // The orb's ball takes clicks too (stop); its caption does not.
+        let orb = model.orbOn ? model.orbRect.map { CGRect(x: $0.midX - 30, y: $0.maxY - 70, width: 60, height: 60) } : nil
         // The pill takes clicks once the pointer reaches it, so drive mode
         // treats it as a window on top even while the panel lets clicks through.
-        OwnWindows.setTakingClicks(pill.map { [$0] } ?? [])
-        let overPill = pill?.contains(pointer) ?? false
+        OwnWindows.setTakingClicks([pill, orb].compactMap { $0 })
+        let overPill = (pill?.contains(pointer) ?? false) || (orb?.contains(pointer) ?? false)
         for p in panels where p.ignoresMouseEvents == overPill {
             p.ignoresMouseEvents = !overPill
         }

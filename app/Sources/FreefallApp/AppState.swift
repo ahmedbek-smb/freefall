@@ -729,7 +729,11 @@ final class AppState: ObservableObject {
         }
         s.events.liveState = { [weak self, weak s] l in
             guard let self, let s, self.session === s else { return }
-            self.liveDetail = l.error ?? l.provider.map { "\($0.split(separator: ":").last ?? "") · \(Int((l.fps ?? 1).rounded())) fps" }
+            self.liveDetail = l.error ?? l.provider.map {
+                LiveProviders.isCodexVoice($0) ? "ChatGPT voice" : "\($0.split(separator: ":").last ?? "") · \(Int((l.fps ?? 1).rounded())) fps"
+            }
+            // The ChatGPT voice failed to start: always-listen falls back to the on-Mac ear.
+            if !l.on, l.error != nil, LiveProviders.isCodexVoice(l.provider ?? "") { self.codexVoiceFailed = true }
             if !l.on && self.live { self.endLive(notify: false) }
         }
         s.events.say = { [weak self] text in
@@ -835,7 +839,8 @@ final class AppState: ObservableObject {
     /// the screen and acts through the same safety gate and modes.
     func setLive(_ on: Bool) {
         if on == live { return }
-        if !on { wantsLive = false; endLive(notify: true); return }
+        if !on { wantsLive = false; liveOffByUser = true; endLive(notify: true); return }
+        liveOffByUser = false
         // Live streams the mic to its model: refused while the voice stays on
         // this Mac (the brain refuses it too), before asking for any consent.
         if voiceLocal {  // the "Voice stays on this Mac" privacy switch, not a speech model picked for speed
@@ -886,8 +891,19 @@ final class AppState: ObservableObject {
     /// Opens or closes the always-on mic to match the setting. Needs a
     /// connected brain, the accepted disclosure, and no Live session or push
     /// to talk in progress.
+    /// Always-listen uses the ChatGPT voice (Live) when it can: it hears you while
+    /// Freefall works and answers out loud. The on-Mac ear is the fallback.
+    var codexVoiceFailed = false
+    var liveOffByUser = false
+    var alwaysListenUsesVoice: Bool {
+        LiveProviders.isCodexVoice(LiveProviders.forApp(liveProvider)) && !codexVoiceFailed && !liveOffByUser && !voiceLocal
+    }
+
     func applyHandsFree() {
-        if handsFree, !live, !listening, disclosureAccepted, status == .connected, session != nil {
+        if handsFree, !live, !listening, disclosureAccepted, status == .connected, session != nil, alwaysListenUsesVoice {
+            if handsFreeOn { stopHandsFree() }
+            setLive(true)
+        } else if handsFree, !live, !listening, disclosureAccepted, status == .connected, session != nil {
             startHandsFree()
         } else if !handsFree, handsFreeOn {
             stopHandsFree()

@@ -139,9 +139,14 @@ public struct SessionCreate: Codable, Equatable, Sendable {
 /// Live backends the app may start. Untested ones (the Qwen Omni stub) and
 /// the offline fake stay reachable from `freefall-client` for development only.
 public enum LiveProviders {
-    public static let appDefault = "gemini-live:gemini-4-live"
+    /// ChatGPT plan voice through the Codex CLI: no API key (live/codex_voice.py).
+    public static let codexVoice = "codex-voice:v3"
+    public static let appDefault = codexVoice
+    public static func isCodexVoice(_ spec: String) -> Bool {
+        ["codex-voice", "chatgpt-voice"].contains(spec.split(separator: ":").first.map { $0.lowercased() } ?? "")
+    }
     public static let appVendors: Set<String> = ["gemini-live", "gemini", "openai-realtime", "realtime", "openai",
-                                                 "qwen", "qwen-omni", "dashscope"]
+                                                 "qwen", "qwen-omni", "dashscope", "codex-voice", "chatgpt-voice"]
     /// Qwen Omni realtime on Alibaba Model Studio (DASHSCOPE_API_KEY).
     public static let qwen = "qwen:qwen3.8-omni-flash-realtime"
 

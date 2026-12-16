@@ -98,6 +98,17 @@ public final class BuddyModel: ObservableObject {
     @Published public var micLevel: Double = 0
     @Published public var ink: [Ink] = []
     @Published public var visible = true
+    /// The voice orb (OrbView): on while a live voice session listens.
+    @Published public var orbOn = false
+    @Published public var orbUser = ""
+    @Published public var orbAgent = ""
+    public var orbUserAt = -100.0
+    public var orbAgentAt = -100.0
+    public func orbCaption(role: String, text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        if role == "user" { orbUser = t; orbUserAt = Self.now } else { orbAgent = t; orbAgentAt = Self.now }
+    }
     @Published public private(set) var burstStart: Double?
     @Published public private(set) var ripple: (point: CGPoint, time: Double)? {
         didSet {}
@@ -106,6 +117,7 @@ public final class BuddyModel: ObservableObject {
     public var followPointer = true
     /// Global frame of the visible pill (for click routing), set by the view.
     public var pillRect: CGRect?
+    public var orbRect: CGRect?
     public var onStop: (() -> Void)?
     public var onConfirm: ((String, Bool) -> Void)?
 

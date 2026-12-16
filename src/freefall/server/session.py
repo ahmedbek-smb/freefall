@@ -122,6 +122,7 @@ class NoModel:
         raise RuntimeError("instant commands never call a model")
 
 
+CODEX_VOICE = {"codex-voice", "chatgpt-voice", "codex"}
 CONTINUE_WINDOW_S = 6.0
 _CONTINUES = re.compile(r"^(?:and|then|and then|also|but|or|plus|after that)\b", re.I)
 
@@ -899,6 +900,7 @@ class Session:
                         else f"not finished ({result.status})"
                     )
                 self.remember(t, outcome)
+                self.voice_report(outcome)
             # "asked": the model put a question to the user (spoken as a say
             # line); the user answers with a new request. Not a failure.
             if result.status in ("done", "asked"):
@@ -973,6 +975,8 @@ class Session:
                 await b.raw(lines)
             failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
+            if not failed and len(b.timings) >= len(lines):
+                self.voice_report(f"done: {t.title[:120]}")
             if failed or len(b.timings) < len(lines):
                 self.stopped.add(t.id)
                 why = (
@@ -1014,6 +1018,8 @@ class Session:
         if provider is not None and not isinstance(provider, str):
             raise ValueError("invalid live provider")
         spec = provider or cfg.live_provider
+        if split_spec(spec)[0] in CODEX_VOICE:
+            return await self.codex_voice_start(split_spec(spec)[1])
         if split_spec(cfg.stt)[0] == "whisper-local" and split_spec(spec)[0] != "fake":
             # Live streams the microphone to its model; "voice stays on this
             # Mac" (stt = whisper-local, a privacy choice) rules that out, so
@@ -1057,6 +1063,63 @@ class Session:
         self.audio_overflow = False
         await self.emit("live.state", on=True, provider=backend.name, fps=backend.max_fps, audio_rate=24000)
         await self.label("Listening")
+
+    async def codex_voice_start(self, model=""):
+        """Live on the ChatGPT plan: Codex's realtime voice listens and talks,
+        Freefall acts on each request it hands over (live/codex_voice.py)."""
+        from ..live.codex_voice import CodexVoiceAgent
+
+        agent = CodexVoiceAgent(self, model, speak=getattr(self.cfg, "voice_replies", True))
+        try:
+            await agent.start()
+        except Exception as exc:
+            reason = " ".join(redact(f"{type(exc).__name__}: {exc}").split())[:300]
+            print(f"Codex voice failed: {reason}", file=sys.stderr, flush=True)
+            with suppress(Exception):
+                await agent.close()
+            await self.emit("live.state", on=False, provider=agent.backend.name, error=reason)
+            raise LiveStartError(reason) from None
+        self.live = agent
+        self.hands_free = False  # the voice session is the ear now
+        self.audio.clear()
+        self.audio_overflow = False
+        await self.emit("live.state", on=True, provider=agent.backend.name, fps=0, audio_rate=24000)
+        await self.label("Listening")
+
+    async def voice_request(self, text):
+        """One request the voice model handed over: act at once. A new one
+        while a task runs replaces it (barge-in), as with the open mic."""
+        text = clean_transcript(text)
+        if not text:
+            return
+        if is_stop(text):
+            await self.stop()
+            return
+        now = time.monotonic()
+        last, at = getattr(self, "hf_last", ("", 0.0))
+        if last and now - at < CONTINUE_WINDOW_S and _CONTINUES.match(text):
+            text = f"{last} {text}"
+        self.hf_last = (text, now)
+        self.request_pointer = _point(self.state.get("pointer"))
+        if self.guard_tripped():
+            return
+        if not self.acting and self.job is not None and not self.job.done():
+            await self.interrupt()
+        await self.start(text, user=True)
+
+    def instant_ready(self, text):
+        """True when `text` is a whole instant command (no model needed)."""
+        text = clean_transcript(text)
+        return bool(text) and (
+            is_stop(text)
+            or instant.match(text, platform=self.platform, frontmost=self.state.get("frontmost_app")) is not None
+        )
+
+    def voice_report(self, text):
+        """Hand a task's outcome to the voice so it tells the user."""
+        report = getattr(self.live, "report", None)
+        if report is not None and text:
+            asyncio.create_task(report(text))
 
     async def live_stop(self, notify=True, *, disconnected=False):
         agent, self.live = self.live, None
