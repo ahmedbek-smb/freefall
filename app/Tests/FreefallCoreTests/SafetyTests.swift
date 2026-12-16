@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import FreefallCore
 
@@ -56,6 +57,24 @@ import Testing
         #expect(a.idleFor(now: 3) == 1)
         // A real key still takes over after the noise.
         #expect(a.observe(ObservedInput(kind: .keyDown, keyCode: 0, time: 4), agentBusy: true) == .interrupt)
+    }
+
+    // macOS answers a posted fn+control shortcut with untagged modifier
+    // events of its own; they are not the user.
+    @Test func modifierEchoesRightAfterOurOwnInputDoNotInterrupt() {
+        let fn: UInt64 = 0x80_0000, control: UInt64 = 0x40000
+        var a = InputArbiter()
+        let d = run(&a, [
+            (ObservedInput(kind: .keyDown, keyCode: 123, userData: Freefall.eventTag, time: 1), true),
+            (ObservedInput(kind: .flagsChanged, time: 1.1, flags: fn | control), true),
+            (ObservedInput(kind: .flagsChanged, time: 1.3, flags: 0), true),
+        ])
+        #expect(d == [.ignore, .ignore, .ignore])
+        // Later, a real modifier press is the user again.
+        #expect(a.observe(ObservedInput(kind: .flagsChanged, time: 3, flags: control), agentBusy: true) == .interrupt)
+        // A real key never counts as an echo.
+        #expect(a.observe(ObservedInput(kind: .keyDown, keyCode: 0, userData: Freefall.eventTag, time: 4), agentBusy: true) == .ignore)
+        #expect(a.observe(ObservedInput(kind: .keyDown, keyCode: 0, time: 4.1), agentBusy: true) == .interrupt)
     }
 
     @Test func realModifierPressOrReleaseStillTakesOver() {
@@ -143,5 +162,24 @@ import Testing
         #expect(!h.isStale(seq: 1, now: 3.0, point: (100, 100)))
         h.record(seq: 4, ts: 2.5, changedRect: nil)  // unknown region still counts
         #expect(h.isStale(seq: 1, now: 3.0, point: (100, 100)))
+    }
+}
+
+struct WindowTileTests {
+    @Test func tilingShortcutsMapToTiles() {
+        #expect(WindowTile.edge(for: ["fn", "control", "left"]) == .left)
+        #expect(WindowTile.edge(for: ["control", "fn", "right"]) == .right)
+        #expect(WindowTile.edge(for: ["fn", "control", "f"]) == .fill)
+        #expect(WindowTile.edge(for: ["control", "left"]) == nil)
+        #expect(WindowTile.edge(for: ["fn", "control", "shift", "left"]) == nil)
+    }
+
+    @Test func halvesSplitTheUsableArea() {
+        let v = CGRect(x: 0, y: 37, width: 1470, height: 919)
+        let cur = CGRect(x: 100, y: 100, width: 600, height: 400)
+        #expect(WindowTile.left.frame(in: v, current: cur) == CGRect(x: 0, y: 37, width: 735, height: 919))
+        #expect(WindowTile.right.frame(in: v, current: cur) == CGRect(x: 735, y: 37, width: 735, height: 919))
+        #expect(WindowTile.fill.frame(in: v, current: cur) == v)
+        #expect(WindowTile.center.frame(in: v, current: cur).size == cur.size)
     }
 }

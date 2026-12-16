@@ -95,6 +95,11 @@ public struct InputArbiter: Sendable {
     /// Modifier state from the last untagged `flagsChanged` event that
     /// carried one; nothing held at start.
     public private(set) var lastFlags: UInt64 = 0
+    /// When our own (tagged) input last passed the tap. macOS answers a
+    /// posted shortcut with untagged modifier events of its own (fn+control
+    /// tiling, Globe key), which are not the user.
+    public private(set) var lastOurs: Double?
+    public var echoWindow = 0.5
 
     public init() {}
 
@@ -112,12 +117,22 @@ public struct InputArbiter: Sendable {
     }
 
     public mutating func observe(_ e: ObservedInput, agentBusy: Bool) -> Decision {
-        if e.isOurs { return .ignore }
-        if e.kind == .flagsChanged, let f = e.flags {
-            let unchanged = f == lastFlags
-            lastFlags = f
-            if unchanged { return .ignore }
+        if e.isOurs {
+            lastOurs = e.time
+            return .ignore
         }
+        if e.kind == .flagsChanged {
+            if let f = e.flags {
+                let unchanged = f == lastFlags
+                lastFlags = f
+                if unchanged { return .ignore }
+            }
+            if let t = lastOurs, e.time - t >= 0, e.time - t <= echoWindow { return .ignore }
+        }
+        return decide(e, agentBusy: agentBusy)
+    }
+
+    private mutating func decide(_ e: ObservedInput, agentBusy: Bool) -> Decision {
         if e.kind == .keyDown, e.keyCode == Keys.escapeKeyCode {
             lastUserInput = e.time
             if killSwitch.onEscape(at: e.time) { return .killAll }

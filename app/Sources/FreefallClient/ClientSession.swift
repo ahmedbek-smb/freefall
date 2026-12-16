@@ -234,7 +234,8 @@ public final class ClientSession {
             let t = UserInputTap(clock: clock)
             t.tolerance = config.takeoverTolerance
             t.agentBusy = { [weak self] in self?.acceptsTakeover ?? false }
-            t.onDecision = { [weak self] d, _ in
+            t.onDecision = { [weak self] d, input in
+                Self.logTakeover(d, input)
                 DispatchQueue.main.async { self?.userInput(d) }
             }
             t.onEscape = { [weak self] in
@@ -1057,6 +1058,23 @@ public final class ClientSession {
     }
 
     // MARK: - Stop paths
+
+    /// One line per stop for user input in ~/Library/Logs/Freefall/input.log:
+    /// which kind of event stopped the task (key, click, modifier, motion).
+    static func logTakeover(_ d: InputArbiter.Decision, _ e: ObservedInput) {
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Freefall")
+        let url = dir.appendingPathComponent("input.log")
+        let line = "\(Date()) \(d) \(e.kind.rawValue) key=\(e.keyCode.map(String.init) ?? "-") flags=\(e.flags.map { String($0, radix: 16) } ?? "-")\n"
+        guard let data = line.data(using: .utf8) else { return }
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile()
+            h.write(data)
+            try? h.close()
+        } else {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? data.write(to: url)
+        }
+    }
 
     func userInput(_ d: InputArbiter.Decision) {
         switch d {

@@ -190,6 +190,9 @@ public final class Executor {
             return ExecOutcome(ok: false, error: "bad_command: element commands need an element table", via: "none")
         }
         if case .open(let name) = cmd { return open(name) }
+        if case .press(let keys) = cmd, mode == .drive, held.isEmpty, let tile = WindowTile.edge(for: keys) {
+            return tileFrontWindow(tile)
+        }
         // The picture travels with the wire command; the session calls copyPicture.
         if case .copyRegion = cmd { return copyPicture(nil) }
         var planHeld = held
@@ -602,6 +605,44 @@ public final class Executor {
     /// Background opens without bringing anything forward; drive brings it
     /// forward. A session with a target app opens only that app. What the
     /// brain gets back is the kind (app or folder), never another app's name.
+    /// fn+control+arrow: move the frontmost app's focused window where macOS
+    /// tiling would (see `WindowTile`). A posted shortcut does not tile.
+    func tileFrontWindow(_ tile: WindowTile) -> ExecOutcome {
+        func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
+        guard let app = NSWorkspace.shared.frontmostApplication else { return fail("no_target_app") }
+        if let path = app.bundleURL?.path, !isTargetApp(path) { return fail("off_target_app") }
+        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute as CFString, &ref) == .success
+            || AXUIElementCopyAttributeValue(ax, kAXMainWindowAttribute as CFString, &ref) == .success,
+            let win = ref else { return fail("no_window") }
+        let window = win as! AXUIElement
+        func read(_ attr: String, _ type: AXValueType) -> AXValue? {
+            var v: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(window, attr as CFString, &v) == .success, let v else { return nil }
+            return (v as! AXValue)
+        }
+        var pos = CGPoint.zero, size = CGSize.zero
+        if let p = read(kAXPositionAttribute, .cgPoint) { AXValueGetValue(p, .cgPoint, &pos) }
+        if let s = read(kAXSizeAttribute, .cgSize) { AXValueGetValue(s, .cgSize, &size) }
+        let current = CGRect(origin: pos, size: size)
+        // NSScreen frames are bottom-left based; Accessibility is top-left based on the primary screen.
+        guard let primary = NSScreen.screens.first else { return fail("no_screen") }
+        let flip = { (r: CGRect) in CGRect(x: r.minX, y: primary.frame.maxY - r.maxY, width: r.width, height: r.height) }
+        let screen = NSScreen.screens.first { flip($0.frame).contains(CGPoint(x: current.midX, y: current.midY)) } ?? primary
+        let goal = tile.frame(in: flip(screen.visibleFrame), current: current)
+        var origin = goal.origin, extent = goal.size
+        guard let posValue = AXValueCreate(.cgPoint, &origin), let sizeValue = AXValueCreate(.cgSize, &extent) else {
+            return fail("ax_failed")
+        }
+        // Size, move, then size again: a window held back by the screen edge takes its size on the second try.
+        AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue)
+        let moved = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, posValue)
+        let sized = AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue)
+        guard moved == .success || sized == .success else { return fail("ax_failed") }
+        return ExecOutcome(ok: true, via: "ax-tile", postedAt: clock.now())
+    }
+
     func open(_ name: String) -> ExecOutcome {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
         // execute() refuses this first in Guide; kept here too so no path opens an app.
