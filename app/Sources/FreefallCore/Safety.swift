@@ -100,6 +100,7 @@ public struct InputArbiter: Sendable {
     /// tiling, Globe key), which are not the user.
     public private(set) var lastOurs: Double?
     public var echoWindow = 0.5
+    public var moveEchoWindow = 0.3
 
     public init() {}
 
@@ -129,6 +130,10 @@ public struct InputArbiter: Sendable {
             }
             if let t = lastOurs, e.time - t >= 0, e.time - t <= echoWindow { return .ignore }
         }
+        // A posted drag or click is followed by untagged pointer motion from
+        // macOS itself (the cursor catching up). A user who really moves keeps
+        // moving, and the motion rule still sees them after this window.
+        if e.kind == .mouseMove, let t = lastOurs, e.time - t >= 0, e.time - t <= moveEchoWindow { return .ignore }
         return decide(e, agentBusy: agentBusy)
     }
 

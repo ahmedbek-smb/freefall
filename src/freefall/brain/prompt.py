@@ -111,6 +111,7 @@ SYSTEM_PROMPT = _platform_prompt()
 _MAC_SPOTLIGHT_LINE = """- Prefer keyboard shortcuts: cmd+space opens Spotlight, cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+tab switches apps."""
 _MAC_OPEN_LINES = """- To open an app or a folder, or to switch to an app, write open "Name" (open "Safari", open "TextEdit", open "Downloads"). Never use Spotlight (cmd+space) or cmd+tab for that: system-wide shortcuts do not reach the app you are working in.
 - Prefer keyboard shortcuts inside an app: cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+n a new window or document.
+- If you opened an app but none of its windows shows in the next screenshot (its windows are on another desktop or minimized), press cmd+n right away for a new window instead of opening it again.
 - Windows: open "App" first, then press fn+control+left or fn+control+right to tile it to the left or right half, fn+control+up / fn+control+down for the top or bottom half, fn+control+f to fill the screen, fn+control+c to center it, and cmd+m to minimize. One reply can arrange several apps: open "Safari", press fn+control+left, open "Notes", press fn+control+right."""
 OPEN_COMMAND_LINE = (
     'open "Name"               (open an app or folder, or switch to an app: open "Safari")\n'

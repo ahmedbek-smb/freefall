@@ -77,6 +77,24 @@ import Testing
         #expect(a.observe(ObservedInput(kind: .keyDown, keyCode: 0, time: 4.1), agentBusy: true) == .interrupt)
     }
 
+    @Test func pointerMotionRightAfterOurOwnDragIsAnEcho() {
+        var a = InputArbiter()
+        let d = run(&a, [
+            (ObservedInput(kind: .mouseUp, userData: Freefall.eventTag, time: 1), true),
+            (ObservedInput(kind: .mouseMove, time: 1.05, x: 10, y: 10), true),
+            (ObservedInput(kind: .mouseMove, time: 1.1, x: 12, y: 10), true),
+            (ObservedInput(kind: .mouseMove, time: 1.15, x: 14, y: 10), true),
+        ])
+        #expect(d == [.ignore, .ignore, .ignore, .ignore])
+        // A user still moving afterwards takes over.
+        let later = run(&a, [
+            (ObservedInput(kind: .mouseMove, time: 2, x: 20, y: 10), true),
+            (ObservedInput(kind: .mouseMove, time: 2.05, x: 40, y: 10), true),
+            (ObservedInput(kind: .mouseMove, time: 2.1, x: 60, y: 10), true),
+        ])
+        #expect(later.last == .interrupt)
+    }
+
     @Test func realModifierPressOrReleaseStillTakesOver() {
         let shift: UInt64 = 0x20000, command: UInt64 = 0x100000
         var a = InputArbiter()

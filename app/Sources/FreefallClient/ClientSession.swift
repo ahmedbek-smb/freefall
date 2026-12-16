@@ -308,6 +308,7 @@ public final class ClientSession {
             DispatchQueue.main.async {
                 self?.events.log(e)
                 if e.contains("target app exited") { self?.capturing = false }
+                else if e.hasPrefix("capture stopped:") { self?.restartCapture(after: c) }
             }
         }
         capturer = c
@@ -323,6 +324,23 @@ public final class ClientSession {
     }
 
     private var lastCaptureFailure: String?
+
+    /// macOS can end a running stream by itself (a protected video, a display
+    /// change). Without frames every later task fails, so start a new stream:
+    /// at most 5 times a minute.
+    private var captureRestarts: [Date] = []
+    func restartCapture(after dead: ScreenCapturer) {
+        guard capturer === dead, connection.isOpen, !stopped, config.captureEnabled else { return }
+        let now = Date()
+        captureRestarts = captureRestarts.filter { now.timeIntervalSince($0) < 60 } + [now]
+        guard captureRestarts.count <= 5 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.capturer === dead, self.connection.isOpen, !self.stopped else { return }
+            dead.stop()
+            self.events.log("capture: restarting after the stream stopped")
+            self.startCapture()
+        }
+    }
 
     /// The socket can be healthy even when capture never produced a frame.
     /// Keep system error text and private app names out of the overlay.
