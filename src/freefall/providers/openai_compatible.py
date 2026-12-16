@@ -72,6 +72,10 @@ class OpenAICompatibleProvider:
         p = build_payload(self.model, messages, images, max_tokens)
         if self.think_off:
             p.update(OLLAMA_THINK_OFF)
+        if self.vendor == "qwen":
+            # Qwen thinks before answering unless told not to: the first
+            # command line would wait seconds for it.
+            p["enable_thinking"] = False
         return p
 
     async def stream(

@@ -52,11 +52,36 @@ public enum BrainLaunch {
                  defaultModel: "deepseek-flash", keyHint: "platform.deepseek.com/api_keys"),
         Provider(name: "Local", vendor: "ollama", keyAccount: nil,
                  defaultModel: "qwen2.5vl:7b", keyHint: "Runs on this Mac with Ollama, no key needed"),
+        Provider(name: "Qwen", vendor: "qwen", keyAccount: "DASHSCOPE_API_KEY",
+                 defaultModel: "qwen4-max",
+                 keyHint: "Alibaba Model Studio key (Singapore): modelstudio.console.alibabacloud.com"),
         Provider(name: ChatGPTPlan.providerName, vendor: "chatgpt", keyAccount: nil,
                  defaultModel: "default", keyHint: "Uses your own Codex CLI (codex login), no API key"),
         Provider(name: "Demo", vendor: "fake", keyAccount: nil,
                  defaultModel: "demo", keyHint: "A scripted model for a first look: no key, no network"),
     ]
+
+    /// Models offered in the model menus for a provider; any other model id
+    /// can still be typed in Settings > Model.
+    public static func modelChoices(provider name: String) -> [(id: String, label: String)] {
+        switch provider(named: name).vendor {
+        case "chatgpt":
+            return [("gpt-6.1-terra", "GPT-6.1 Terra (fast, sees the screen)"),
+                    ("gpt-6-luna", "GPT-6 Luna (fastest)"),
+                    ("gpt-6.2-sol", "GPT-6.2 Sol"),
+                    ("gpt-6.3-astra", "GPT-6.3 Astra (smartest, slower)"),
+                    ("default", "Codex default")]
+        case "qwen":
+            return [("qwen4-max", "Qwen4-Max (same as Keyva)"),
+                    ("qwen-vl-max", "Qwen-VL-Max (vision)"),
+                    ("qwen-vl-plus", "Qwen-VL-Plus (vision, faster)")]
+        default:
+            return []
+        }
+    }
+
+    /// Providers shown in the quick model menu (no API key per token for the first).
+    public static let quickProviders = [ChatGPTPlan.providerName, "Qwen"]
 
     /// Every Keychain account the app can store (Settings > Models > API keys).
     public static var keyAccounts: [String] { providers.compactMap(\.keyAccount) }

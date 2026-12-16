@@ -71,7 +71,7 @@
       "additionalProperties": false,
       "properties": {
         "type": {"enum": [
-          "session.create", "input.text.append", "input.audio.end", "computer.command.results", "computer.input.nack",
+          "session.create", "input.text.append", "input.audio.end", "input.audio.mode", "computer.command.results", "computer.input.nack",
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
@@ -87,6 +87,7 @@
         {"if": {"properties": {"type": {"const": "session.create"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/SessionCreate"}}}},
         {"if": {"properties": {"type": {"const": "input.text.append"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/InputTextAppend"}}}},
         {"if": {"properties": {"type": {"const": "input.audio.end"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
+        {"if": {"properties": {"type": {"const": "input.audio.mode"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/InputAudioMode"}}}},
         {"if": {"properties": {"type": {"const": "computer.command.results"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/CommandResults"}}}},
         {"if": {"properties": {"type": {"const": "computer.input.nack"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/InputNack"}}}},
         {"if": {"properties": {"type": {"enum": ["task.activate", "task.dismiss", "task.finish"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/TaskAction"}}}},
@@ -124,6 +125,13 @@
       "x-events": ["input.audio.end", "live.stop"], "x-direction": "client-to-brain",
       "type": "object", "additionalProperties": false, "properties": {},
       "examples": [{}]
+    },
+    "InputAudioMode": {
+      "description": "Hands-free: true = the client keeps the mic open and streams PCM; the brain cuts utterances itself and acts only on speech after the wake word. false = push to talk again.",
+      "x-events": ["input.audio.mode"], "x-direction": "client-to-brain",
+      "type": "object", "additionalProperties": false, "required": ["hands_free"],
+      "properties": {"hands_free": {"type": "boolean"}},
+      "examples": [{"hands_free": true}]
     },
     "Rect": {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4},
     "Size": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2},

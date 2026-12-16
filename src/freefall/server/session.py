@@ -20,6 +20,8 @@ from ..app_notes import AppNotes
 from ..audio.local_speech import LocalSpeechError
 from ..audio.stt import AudioTooLong, MissingSTTKey, make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
+from ..audio.vad import EnergyVAD
+from ..audio.wake import strip_wake
 from ..brain import BrainConfig
 from ..brain.prompt import BACKGROUND_HINT
 from ..commands import PIXELS
@@ -192,6 +194,11 @@ class Session:
         self.fresh_after = None
         self.capture = None
         self.transcription = None
+        # Hands-free: the client keeps the mic open (input.audio.mode) and the
+        # brain cuts the stream into utterances itself. See listen_hands_free.
+        self.hands_free = False
+        self.hf_vad = None
+        self.hf_armed_until = 0.0  # the wake word alone arms the next utterance until then
         self.display = 0
         self.live = None
         # Set from session.create: the app the client aims input at, if any.
@@ -360,6 +367,13 @@ class Session:
                 raise ValueError("invalid PCM16")
             self.live.feed_audio(payload)
             return
+        if kind == 2 and self.hands_free:
+            if len(payload) % 2:
+                raise ValueError("invalid PCM16")
+            for ev in self.hf_vad.feed(payload):
+                if ev.kind == "end":
+                    self.hands_free_utterance(ev.pcm)
+            return
         if kind == 2:
             if len(payload) % 2:
                 self.audio.clear()
@@ -458,6 +472,55 @@ class Session:
             self.last_error = f"{type(exc).__name__}: {exc}"[:300]  # local only, for logs and benches
             await self.emit("error", code="audio", message="Cannot transcribe or start task")
 
+    def hands_free_utterance(self, pcm):
+        """One utterance the VAD cut from the open mic. Dropped while the last
+        one is still being transcribed (people pause mid-sentence; the next
+        utterance is heard again)."""
+        if self.transcription and not self.transcription.done():
+            return
+        self.transcription = asyncio.create_task(self.listen_hands_free(pcm))
+
+    async def listen_hands_free(self, pcm):
+        """Like `listen`, for the always-open mic: quiet about silence and noise,
+        and only speech that starts with the wake word becomes a task. Speech
+        stays on this Mac unless the configured speech-to-text is a cloud one."""
+        try:
+            if not heard_speech(pcm, 24000):
+                return
+            text = clean_transcript(await make_stt(self.cfg.stt, self.cfg).transcribe(pcm, 24000))
+            if not text:
+                return
+            if is_stop(text):  # "stop" needs no wake word: stopping is always safe
+                await self.stop()
+                return
+            request = strip_wake(text, getattr(self.cfg, "wake_word", ""))
+            now = time.monotonic()
+            if request is None:
+                if now >= self.hf_armed_until:
+                    return  # not for Freefall
+                request = text
+            if not request:
+                self.hf_armed_until = now + getattr(self.cfg, "wake_window_s", 8.0)
+                await self.emit("computer.label.updated", label="Yes?")
+                return
+            self.hf_armed_until = 0.0
+            self.request_pointer = _point(self.state.get("pointer"))
+            if not self.guard_tripped():
+                await self.start(request, user=True)
+        except MissingSTTKey as exc:
+            self.last_error = str(exc)
+            await self.emit(
+                "error",
+                code="audio",
+                message=f"Hands-free needs speech-to-text: set a key for {exc.vendor_label} or pick a voice model "
+                "on this Mac (Settings > Voice).",
+            )
+        except LocalSpeechError as exc:
+            self.last_error = str(exc)
+            await self.emit("error", code="audio", message=str(exc))
+        except Exception as exc:
+            self.last_error = f"{type(exc).__name__}: {exc}"[:300]
+
     async def receive(self, msg):
         if isinstance(msg, bytes):
             self.media(msg)
@@ -503,6 +566,22 @@ class Session:
                 self.request_pointer = _point(d.get("pointer"))
                 self.transcription = asyncio.create_task(self.listen(bytes(self.audio)))
                 self.audio.clear()
+            case "input.audio.mode":
+                on = d.get("hands_free")
+                if not isinstance(on, bool):
+                    raise ValueError("invalid audio mode")
+                self.hands_free = on
+                self.audio.clear()
+                self.hf_armed_until = 0.0
+                self.hf_vad = (
+                    EnergyVAD(
+                        rate=24000,
+                        hangover_ms=getattr(self.cfg, "hands_free_silence_ms", 600),
+                        max_utterance_s=20.0,
+                    )
+                    if on
+                    else None
+                )
             case "input.text.append":
                 self.request_pointer = _point(d.get("pointer"))
                 replay = d.get("replay", False)

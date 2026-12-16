@@ -696,4 +696,9 @@ def coordinate_space(provider, override: str | None = None) -> str:
 
 def model_space(model: str) -> str:
     """Convention by model id, for adapters that serve many vendors' models."""
-    return NORM1000 if "gemini" in model.lower() else PIXELS
+    m = model.lower()
+    # Gemini and Qwen 3 or newer (Qwen3-VL, Qwen4) point on a 0-1000 grid;
+    # Qwen2.5-VL and the rest in pixels.
+    if "gemini" in m or re.search(r"qwen[-_]?(?:[3-9]|vl-max|vl-plus|-max)", m):
+        return NORM1000
+    return PIXELS

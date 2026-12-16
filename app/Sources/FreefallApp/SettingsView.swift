@@ -180,6 +180,15 @@ struct SettingsView: View {
                     }.labelsHidden().frame(width: 110)
                     TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 130)
                         .onSubmit { state.brainSettingsChanged() }
+                    let choices = BrainLaunch.modelChoices(provider: state.provider)
+                    if !choices.isEmpty {
+                        Menu {
+                            ForEach(choices, id: \.id) { c in
+                                Button(c.label) { state.choose(provider: state.provider, model: c.id) }
+                            }
+                        } label: { Image(systemName: "chevron.down") }
+                            .menuStyle(.borderlessButton).fixedSize().help("Pick a model")
+                    }
                 }
             }
             ChatGPTPlanRow(state: state)
@@ -345,6 +354,14 @@ struct SettingsView: View {
     var voice: some View {
         Form {
             Section(header: FormHeader("Voice")) {
+                Toggle(isOn: $state.handsFree) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Always listen (hands-free)")
+                        Text("No key to hold: Freefall acts on what it hears. Speech is turned into text on this Mac. "
+                             + "To act only on \u{201C}Freefall, \u{2026}\u{201D}, set wake_word = \"freefall\" in ~/.config/freefall/config.toml.")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    }
+                }
                 Picker("Microphone", selection: Binding(get: { state.companion.microphoneUID ?? "" },
                                                         set: { state.companion.microphoneUID = $0.isEmpty ? nil : $0 })) {
                     Text("System default").tag("")

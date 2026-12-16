@@ -33,6 +33,7 @@ DEFAULT_KEY_ENVS: dict[str, list[str]] = {
     "deepgram": ["DEEPGRAM_API_KEY"],
     "typesafe": ["TYPESAFE_API_KEY"],
     "dashscope": ["DASHSCOPE_API_KEY"],
+    "qwen": ["DASHSCOPE_API_KEY"],  # the same Model Studio key, for the planner
     # Bearer key of a dexter-server started with DEXTER_SERVER_KEY (optional).
     "dexter": ["FREEFALL_DEXTER_KEY"],
 }
@@ -48,6 +49,9 @@ DEFAULT_BASE_URLS: dict[str, str] = {
     "lmstudio": "http://localhost:1234/v1",
     "vllm": "http://localhost:8000/v1",
     "openai-compatible": "http://localhost:8000/v1",
+    # Alibaba Model Studio, Singapore (international). Mainland China: base_urls.qwen =
+    # "https://dashscope.aliyuncs.com/compatible-mode/v1".
+    "qwen": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
     # Local Whisper server for speech-to-text (README: Voice that stays on your Mac). Loopback only:
     # audio/stt.py refuses any other host.
     "whisper-local": "http://127.0.0.1:8178/v1",
@@ -86,6 +90,9 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "dexter_url",
         "dexter_allow_cleartext",
         "codex_bin",
+        # Hands-free: a cloned repo must not make the always-open mic act on
+        # any speech by clearing the wake word.
+        "wake_word",
         # Where the screen and the voice go: a cloned repo must not pick
         # another company than the one the user chose.
         "provider",
@@ -229,6 +236,12 @@ class Config:
     # installed or downloaded by Freefall, and never set by ./freefall.toml.
     codex_bin: str = ""
     codex_effort: str = "low"  # reasoning effort per planner turn; "" = the model's default
+    # Hands-free (the app keeps the mic open): "" (this fork's default) acts on
+    # everything heard; a word such as "freefall" makes only speech that
+    # starts with it a task.
+    wake_word: str = ""
+    wake_window_s: float = 8.0  # after the wake word alone, the next utterance needs none
+    hands_free_silence_ms: int = 600  # quiet that ends an utterance
     warm_up: bool = True  # start Codex and send one tiny turn when the brain starts (ChatGPT plan only)
 
     # Ollama: thinking is off by default so thinking models

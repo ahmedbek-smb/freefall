@@ -271,6 +271,7 @@ KEY_ENV_FOR = {
     "openrouter": "OPENROUTER_API_KEY",
     "deepseek": "DEEPSEEK_API_KEY",
     "vercel": "AI_GATEWAY_API_KEY",
+    "qwen": "DASHSCOPE_API_KEY",
 }
 
 # Freefall.app: provider names in Settings -> brain vendor. Keys live in the
@@ -286,6 +287,8 @@ APP_PROVIDERS = {
     "vercel": "vercel",
     "vercel ai gateway": "vercel",
     "local": "ollama",
+    "qwen": "qwen",
+    "chatgpt plan": "chatgpt",
     "demo": "fake",
 }
 # Set by Freefall.app on the brain it starts: the key env var names it supplied

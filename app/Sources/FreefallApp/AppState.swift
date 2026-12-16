@@ -292,6 +292,10 @@ final class AppState: ObservableObject {
     @Published var tasks: [TaskRecord] = []
     @Published var draft = ""
     @Published var listening = false
+    /// Hands-free: the mic stays open while connected and the brain acts on
+    /// speech that starts with the wake word ("Freefall, open Safari").
+    @Published var handsFree: Bool { didSet { defaults.set(handsFree, forKey: "handsFree"); applyHandsFree() } }
+    @Published private(set) var handsFreeOn = false
     @Published var live = false
     @Published var liveDetail: String?
     /// The model that transcribes on this Mac (LocalSpeechModel id); "" = in the cloud.
@@ -373,6 +377,7 @@ final class AppState: ObservableObject {
         countdown = min(10, max(1, storedCountdown))
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
+        handsFree = d.object(forKey: "handsFree") as? Bool ?? true
         speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeFreefall = d.bool(forKey: "seeFreefall")
         drawingOn = d.object(forKey: "drawingOn") as? Bool ?? true
@@ -704,6 +709,7 @@ final class AppState: ObservableObject {
             self.brainReportsVoiceLocal = created.voice_local
             self.rememberedTaskIDs.removeAll()
             self.sendMemory()  // before any queued request, so its plan gets it
+            if self.handsFreeOn { s.setHandsFree(true) } else { self.applyHandsFree() }
             let queued = self.pendingText
             self.pendingText.removeAll()
             queued.forEach { self.session?.sendText($0.text, replay: $0.replay) }
@@ -846,6 +852,7 @@ final class AppState: ObservableObject {
             return
         }
         if listening { stopListening() }
+        if handsFreeOn { stopHandsFree() }
         mic.onLevel = { [weak self] lv in DispatchQueue.main.async { self?.overlay.model.setMicLevel(lv) } }
         mic.onChunk = { [weak self] c in
             guard let self, self.live else { return }
@@ -871,11 +878,60 @@ final class AppState: ObservableObject {
         if notify { session?.stopLive() }
         overlay.model.setMicLevel(0)
         overlay.model.set(state: .idle)
+        applyHandsFree()
+    }
+
+    // MARK: - Hands-free
+
+    /// Opens or closes the always-on mic to match the setting. Needs a
+    /// connected brain, the accepted disclosure, and no Live session or push
+    /// to talk in progress.
+    func applyHandsFree() {
+        if handsFree, !live, !listening, disclosureAccepted, status == .connected, session != nil {
+            startHandsFree()
+        } else if !handsFree, handsFreeOn {
+            stopHandsFree()
+        }
+    }
+
+    private func startHandsFree() {
+        guard !handsFreeOn else { return }
+        session?.resumeInput()
+        mic.onLevel = nil
+        mic.onChunk = { [weak self] c in
+            guard let self, self.handsFreeOn else { return }
+            self.audioSeq &+= 1
+            self.session?.sendAudio(c, seq: self.audioSeq)
+        }
+        mic.deviceID = chosenMicrophone
+        do {
+            try mic.start()
+            handsFreeOn = true
+            session?.setHandsFree(true)
+        } catch {
+            overlay.model.showError("Microphone unavailable")
+        }
+    }
+
+    private func stopHandsFree() {
+        guard handsFreeOn else { return }
+        handsFreeOn = false
+        mic.stop()
+        session?.setHandsFree(false)
+    }
+
+    /// Model menus (popover and Settings): switch provider and model at once.
+    func choose(provider name: String, model id: String) {
+        guard name != provider || id != model else { return }
+        provider = name
+        model = id
+        brainSettingsChanged()
     }
 
     /// Push to talk: hold ⌃Space. In Live mode the mic is already open.
     func startListening() {
         session?.stopSpeaking()  // the talk shortcut silences Freefall at once
+        guard !handsFreeOn else { return }  // the mic is already open
         guard !listening, !live else { return }
         guard disclosureAccepted else { needsDisclosure = true; showDisclosure(); return }
         if session == nil || status != .connected { connect() }

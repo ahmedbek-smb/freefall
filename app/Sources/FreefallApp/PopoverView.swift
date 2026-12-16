@@ -119,6 +119,7 @@ struct PopoverView: View {
                 Text(statusText.0).font(T.caption).foregroundStyle(P.ink2)
             }
             .accessibilityElement(children: .combine)
+            modelMenu
             Button(action: openSettings) {
                 Image(systemName: "gearshape").font(.system(size: 13)).foregroundStyle(P.ink2).frame(width: 24, height: 24)
             }
@@ -157,7 +158,47 @@ struct PopoverView: View {
 
     /// The talk shortcut, in words, right under the field (users asked for a
     /// shortcut that already existed), plus the instant commands.
+    /// Quick switch between the ChatGPT plan (Codex) and Qwen, and their models.
+    var modelMenu: some View {
+        Menu {
+            ForEach(BrainLaunch.quickProviders, id: \.self) { name in
+                Section(name) {
+                    ForEach(BrainLaunch.modelChoices(provider: name), id: \.id) { c in
+                        Button {
+                            state.choose(provider: name, model: c.id)
+                        } label: {
+                            if state.provider == name && state.model == c.id {
+                                Label(c.label, systemImage: "checkmark")
+                            } else {
+                                Text(c.label)
+                            }
+                        }
+                    }
+                }
+            }
+        } label: {
+            Text(state.model == "default" ? "Codex" : state.model)
+                .font(T.caption).foregroundStyle(P.ink2).lineLimit(1)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Model: \(state.provider) \(state.model)")
+        .accessibilityLabel("Choose model")
+    }
+
     var talkHint: some View {
+        if state.handsFreeOn {
+            return AnyView(HStack(spacing: 6) {
+                Image(systemName: "waveform").font(.system(size: 10)).foregroundStyle(P.canopy)
+                Text("Always listening: just say what to do").font(T.caption).foregroundStyle(P.ink2)
+                Spacer(minLength: 4)
+            }
+            .accessibilityElement(children: .combine))
+        }
+        return AnyView(pushToTalkHint)
+    }
+
+    var pushToTalkHint: some View {
         HStack(spacing: 6) {
             Text("Hold").font(T.caption).foregroundStyle(P.ink2)
             Keycap(text: state.companion.talk.display)

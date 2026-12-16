@@ -401,6 +401,12 @@ public final class ClientSession {
         connection.send(media: MediaFrame(kind: .pcm16, ts: clock.now(), seq: seq, payload: chunk))
     }
 
+    /// Hands-free: the mic stays open and the brain finds the utterances
+    /// itself (it acts only on speech that starts with the wake word).
+    public func setHandsFree(_ on: Bool) {
+        send(EventType.inputAudioMode, ["hands_free": on])
+    }
+
     /// Push to talk released. Carries the pointer at that moment, so a spoken
     /// "click" (an instant command) lands where the user points. Typed text
     /// carries none: the pointer is then on the popover, not on the app.
